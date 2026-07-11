@@ -1,0 +1,19 @@
+"""
+Audifact LlamaIndex integration.
+
+Provides AudifactLlamaIndexTracer to automatically log LlamaIndex
+QueryEngine, Retriever, and Agent executions as auditable decision/outcome events.
+"""
+__all__ = ["AudifactLlamaIndexTracer"]
+
+def __getattr__(name):
+    if name == "AudifactLlamaIndexTracer":
+        try:
+            from .tracer import AudifactLlamaIndexTracer as _Tracer
+            return _Tracer
+        except ImportError as e:
+            raise ImportError(
+                "Audifact LlamaIndex support requires extra dependencies.\n"
+                "Install with: pip install 'audifact-sdk[llamaindex]' 'llama-index>=0.10.0'"
+            ) from e
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -1,0 +1,202 @@
+# audifact-sdk
+
+Official Python SDK for [Audifact](https://github.com/audifact/audifact) — sign and submit decision + outcome events to a cryptographically auditable ledger.
+
+## Requirements
+
+- Python 3.10+
+- An Audifact API key (`af_YOUR_API_KEY_HERE`) from [audifact.io](https://audifact.io)
+
+## Installation
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.3.0"
+```
+
+Optional framework extras:
+
+```bash
+pip install "audifact-sdk[langgraph]"
+pip install "audifact-sdk[crewai]"
+pip install "audifact-sdk[autogen]"
+pip install "audifact-sdk[langchain]"
+pip install "audifact-sdk[llamaindex]"
+```
+
+Local development checkout:
+
+```bash
+git clone https://github.com/audifact/audifact-sdk.git
+cd audifact-sdk
+pip install -e ".[langgraph]"   # or other extras as needed
+```
+
+## Quick Start
+
+Pass your API key — organization is auto-resolved for single-org accounts (the common case). For multi-org setups, pass `organization_id` or `default_organization_id` explicitly.
+
+```python
+from datetime import datetime, timezone
+
+from audifact import AudifactClient
+
+API_KEY = "af_YOUR_API_KEY_HERE"
+BASE_URL = "https://api.audifact.io"
+
+keys = AudifactClient.generate_keypair()
+client = AudifactClient(
+    private_key_b64=keys["private_key"],
+    base_url=BASE_URL,
+    api_key=API_KEY,
+)
+
+ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+decision = client.submit_decision(
+    context_json={"rsi": 28, "market_regime": "trend"},
+    public_decision="Enter BTC long — RSI oversold",
+    ts=ts,
+)
+outcome = client.submit_outcome(
+    decision_event_hash=decision["event_hash"],
+    outcome_type="pnl",
+    outcome_value=1.0,
+    ts=ts,
+)
+
+print("Decision:", decision["event_hash"])
+print("Outcome:", outcome["event_hash"])
+print("Proof:", f"{BASE_URL}/e/{decision['event_hash']}")
+```
+
+On first submit, the SDK auto-registers a `default-agent` (logged when `debug=True`). Call `client.ensure_agent("my-bot")` to choose a name upfront.
+
+### Explicit mode (advanced)
+
+```python
+client = AudifactClient(
+    private_key_b64=keys["private_key"],
+    base_url=BASE_URL,
+    # default_organization_id="your-org-uuid",  # only needed for multi-org
+)
+client.ensure_agent("my-agent")
+decision = client.submit_decision(
+    context_json={"rsi": 28},
+    public_decision="Hold — awaiting confirmation",
+    ts=ts,
+)
+```
+
+Manual setup still works: `get_or_create_org()` and `register_or_get_agent(name)`.
+
+## MCP (Model Context Protocol)
+
+Agents can use Audifact via MCP tools on the same API host (no separate service).
+
+- `GET /mcp/tools` — discover tools and JSON Schema inputs
+- `POST /mcp/call` — invoke a tool with `{"name": "...", "arguments": {...}}`
+
+Authenticate with `X-API-Key`. Core tools: `submit_decision`, `submit_outcome`, `get_proof`, `register_agent`, `list_my_recent_decisions`.
+
+## LangGraph
+
+```bash
+pip install "audifact-sdk[langgraph]"
+```
+
+```python
+from audifact.langgraph import AudifactTracer
+from langgraph.graph import StateGraph
+
+workflow = StateGraph(...)
+# ... nodes and edges ...
+app = workflow.compile()
+
+traced_app = AudifactTracer(
+    api_key="af_YOUR_API_KEY_HERE",
+    agent_name="my-langgraph-agent",
+).wrap(app)
+
+result = traced_app.invoke({"input": "..."})
+```
+
+- `api_key` is the primary parameter; org is resolved from the key.
+- Signing keypair is auto-generated and persisted per `agent_name`.
+- Advanced: `AudifactTracer(client=AudifactClient(...))` is also supported.
+
+Logged automatically: graph runs, node execution, LLM calls, tool calls, and human interrupts. Privacy by default — only hashes of prompts/outputs are stored unless you pass `log_raw=True`.
+
+See `examples/enterprise/langgraph_financial_decision_agent.py` and [langgraph-integration.md](langgraph-integration.md).
+
+## CrewAI
+
+```bash
+pip install "audifact-sdk[crewai]"
+```
+
+```python
+from audifact.crewai import AudifactTracer
+from crewai import Crew
+
+crew = Crew(agents=[...], tasks=[...])
+
+tracer = AudifactTracer(
+    api_key="af_YOUR_API_KEY_HERE",
+    agent_name="my-research-crew",
+)
+result = tracer.wrap(crew).kickoff()
+```
+
+See `examples/enterprise/crewai_research_crew.py`.
+
+## AutoGen
+
+```bash
+pip install "audifact-sdk[autogen]"
+```
+
+```python
+import autogen
+from audifact.autogen import AudifactTracer
+
+manager = autogen.GroupChatManager(groupchat=groupchat, ...)
+
+tracer = AudifactTracer(
+    api_key="af_YOUR_API_KEY_HERE",
+    agent_name="my-autogen-team",
+)
+traced_manager = tracer.wrap(manager)
+user_proxy.initiate_chat(traced_manager, message="...")
+```
+
+Modern AG2 / `autogen-agentchat` style: `from audifact.autogen import AudifactTracerAG2` — see `examples/enterprise/autogen_ag2_structured.py`.
+
+## LangChain & LlamaIndex
+
+```bash
+pip install "audifact-sdk[langchain]"
+pip install "audifact-sdk[llamaindex]"
+```
+
+Examples under `examples/enterprise/`:
+
+- `langchain_basic_and_agent.py` — LCEL chains and tool-using agents
+- `llamaindex_rag_and_agent.py` — RAG and agentic workflows
+
+Set `AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE` and optionally `AUDIFACT_BASE_URL=https://api.audifact.io` (defaults to `http://localhost:8000` for local dev).
+
+## API surface
+
+- `AudifactClient.generate_keypair()` — Ed25519 keypair for signing
+- `get_or_create_org()` — resolve org via API key (cached; auto-called when `api_key` is set)
+- `ensure_agent(name="default-agent")` — register agent if needed
+- `register_or_get_agent(name, organization_id=None)` — explicit agent registration
+- `submit_decision(...)` / `submit_outcome(...)` — auto-register agent on first use
+- `submit_event(payload)` — low-level signed `POST /events`
+
+Billing note: API-key submissions are billable on hosted Audifact. Dashboard test events are not submitted through this SDK path.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

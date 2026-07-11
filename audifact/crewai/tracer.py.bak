@@ -1,0 +1,216 @@
+"""
+AudifactTracer for CrewAI - Full version with proper linking.
+"""
+
+import hashlib
+import json
+import os
+import time
+from pathlib import Path
+from typing import Any, Dict, Optional
+from uuid import uuid4
+
+from audifact.client import AudifactClient
+
+
+def _resolve_keys_file() -> Path:
+    cwd = Path.cwd()
+    local_dir = cwd / ".audifact"
+    local_file = local_dir / "keys.json"
+    if local_file.exists() or local_dir.exists():
+        local_dir.mkdir(parents=True, exist_ok=True)
+        return local_file
+    home = Path.home() / ".audifact" / "keys.json"
+    home.parent.mkdir(parents=True, exist_ok=True)
+    return home
+
+
+def _load_or_create_signing_key(agent_name: str = "crewai") -> tuple[dict, bool, Path]:
+    path = _resolve_keys_file()
+    data = {}
+    if path.exists():
+        with open(path, "r") as f:
+            data = json.load(f) or {}
+
+    if isinstance(data, dict) and "private_key" in data and "agents" not in data:
+        data = {"agents": {"crewai": data}}
+
+    agents = data.setdefault("agents", {})
+
+    if agent_name in agents:
+        return agents[agent_name], False, path
+
+    keys = AudifactClient.generate_keypair()
+    agents[agent_name] = keys
+
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+    return keys, True, path
+
+
+def _stable_hash(obj: Any, length: int = 16) -> Optional[str]:
+    if obj is None:
+        return None
+    try:
+        s = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+        return hashlib.sha256(s.encode("utf-8")).hexdigest()[:length]
+    except Exception:
+        return "unhashable"
+
+
+class AudifactTracer:
+    """
+    Production-ready CrewAI tracer with full decision-outcome linking.
+    """
+
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        agent_name: str = "crewai",
+        debug: bool = False,
+        **client_kwargs,
+    ):
+        self.debug = debug
+        self.agent_name = agent_name
+        self._run_decisions: Dict[str, str] = {}   # run_id -> decision_hash
+        self._client = None
+        self._setup(api_key, **client_kwargs)
+
+    def _setup(self, api_key: Optional[str], **kwargs):
+        if not api_key:
+            api_key = os.getenv("AUDIFACT_API_KEY") or os.getenv("API_KEY")
+
+        if not api_key:
+            raise RuntimeError("AudifactTracer requires api_key= or AUDIFACT_API_KEY env var.")
+
+        keys, is_first, path = _load_or_create_signing_key(self.agent_name)
+        pk = keys["private_key"]
+
+        base_url = kwargs.get("base_url") or os.getenv("AUDIFACT_BASE_URL") or "http://localhost:8000"
+
+        self._client = AudifactClient(
+            private_key_b64=pk,
+            api_key=api_key,
+            base_url=base_url,
+            debug=self.debug,
+        )
+        self._client.ensure_agent(self.agent_name)
+
+        if is_first:
+            print(f"\n🎉 Audifact CrewAI tracing initialized for '{self.agent_name}'!\n"
+                  f"Signing key saved to: {path}\n")
+
+    def _get_client(self):
+        return self._client
+
+    def wrap(self, crew: Any) -> Any:
+        """Wrap a Crew instance for tracing."""
+        original_kickoff = crew.kickoff
+
+        def traced_kickoff(*args, **kwargs):
+            run_id = str(uuid4())
+            start_time = time.time()
+
+            # Log Crew Start
+            dec = self._get_client().submit_decision(
+                decision_type="crew_run",
+                decision_value=self.agent_name,
+                public_decision=f"Crew run started: {self.agent_name}",
+                metadata_json={"run_id": run_id},
+            )
+            self._run_decisions[run_id] = dec.get("event_hash")
+
+            try:
+                result = original_kickoff(*args, **kwargs)
+
+                duration = round((time.time() - start_time) * 1000)
+                self._get_client().submit_outcome(
+                    decision_event_hash=self._run_decisions.get(run_id),
+                    outcome_type="crew_complete",
+                    outcome_value=1.0,
+                    metadata_json={
+                        "run_id": run_id,
+                        "duration_ms": duration,
+                    },
+                )
+                return result
+
+            except Exception as e:
+                duration = round((time.time() - start_time) * 1000)
+                error_str = str(e)[:500]
+
+                self._get_client().submit_outcome(
+                    decision_event_hash=self._run_decisions.get(run_id),
+                    outcome_type="crew_error",
+                    outcome_value=0.0,
+                    metadata_json={
+                        "run_id": run_id,
+                        "duration_ms": duration,
+                        "error": error_str,
+                    },
+                )
+                raise
+            finally:
+                self._run_decisions.pop(run_id, None)
+
+        def traced_kickoff2(*args, **kwargs):
+            run_id = str(uuid4())
+
+            # Log Crew Start
+            dec = self._get_client().submit_decision(
+                decision_type="crew_run",
+                decision_value=self.agent_name,
+                public_decision=f"Crew run started: {self.agent_name}",
+                metadata_json={"run_id": run_id},
+            )
+            self._run_decisions[run_id] = dec.get("event_hash")
+
+            start_time = time.time()
+
+            try:
+                result = original_kickoff(*args, **kwargs)
+
+                # Log Crew Completion
+                self._get_client().submit_outcome(
+                    decision_event_hash=self._run_decisions.get(run_id),
+                    outcome_type="crew_complete",
+                    outcome_value=1.0,
+                    metadata_json={
+                        "run_id": run_id,
+                        "duration_ms": round((time.time() - start_time) * 1000),
+                        "result_hash": _stable_hash(result),
+                    },
+                )
+                return result
+
+            except Exception as e:
+                self._get_client().submit_outcome(
+                    decision_event_hash=self._run_decisions.get(run_id),
+                    outcome_type="crew_error",
+                    outcome_value=0.0,
+                    metadata_json={"run_id": run_id, "error": str(e)[:500]},
+                )
+                raise
+            finally:
+                self._run_decisions.pop(run_id, None)
+
+        # Use a different approach — monkey patch via __getattribute__ or use a wrapper class
+        class TracedCrew:
+            def __init__(self, inner_crew):
+                self._inner = inner_crew
+
+            def kickoff(self, *args, **kwargs):
+                return traced_kickoff(*args, **kwargs)
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+        return TracedCrew(crew)
+
+    def __call__(self, crew):
+        return self.wrap(crew)

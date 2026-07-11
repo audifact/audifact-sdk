@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "audifact-sdk"
+version = "0.3.0"
+description = "Official Python SDK for Audifact signed event ingestion"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31.0",
+    "PyNaCl>=1.5.0",
+]
+
+[project.optional-dependencies]
+langgraph = [
+    "langchain-core>=0.3.0",
+    "langgraph>=0.2.0",
+]
+crewai = [
+    "crewai>=0.51.0",
+    "crewai-tools>=0.8.0",
+]
+autogen = [
+    "pyautogen>=0.2.0",
+]
+llamaindex = [
+    "llama-index>=0.10.0",
+]
+langchain = [
+    "langchain-core>=0.3.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/audifact/audifact-sdk"
+Repository = "https://github.com/audifact/audifact-sdk"
+Documentation = "https://github.com/audifact/audifact-sdk#readme"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["audifact*"]

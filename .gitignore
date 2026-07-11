@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+dist/
+build/
+
+#one agent framework in use-cases uses this
+.cache/
+
+# Vim swap files
+*.swp
+*.swo
+*.swn
