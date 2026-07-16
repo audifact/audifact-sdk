@@ -337,7 +337,7 @@ class AudifactTracer:
         return {"input_hash": inp_hash} if inp_hash else {}
 
     def _build_outcome_metadata(self, base: dict) -> dict:
-        """Build metadata_json for submit_outcome.
+        """Build metadata_json for log_outcome.
 
         Keeps latency, run_id, agent_name, num_messages, last_speaker etc.
         The actual traced output (reply, result, last_message) should be passed
@@ -460,7 +460,7 @@ class _AudifactWrappedManager:
                         tr._log(f"[DEBUG] agent_execution context for '{agent_name}' - input_hash={hval} messages_found={messages_found}")
 
                     try:
-                        dec = c.submit_decision(
+                        dec = c.log_decision(
                             decision_type="agent_execution",
                             decision_value=agent_name,
                             public_decision=f"Agent speaking: {agent_name}",
@@ -482,7 +482,7 @@ class _AudifactWrappedManager:
                         if dh:
                             try:
                                 output_json = reply if tr.include_context else None
-                                c.submit_outcome(
+                                c.log_outcome(
                                     decision_event_hash=dh,
                                     outcome_type="agent_response",
                                     outcome_value=1.0,
@@ -499,7 +499,7 @@ class _AudifactWrappedManager:
                     except Exception as exc:
                         if dh:
                             try:
-                                c.submit_outcome(
+                                c.log_outcome(
                                     decision_event_hash=dh,
                                     outcome_type="agent_error",
                                     outcome_value=0.0,
@@ -535,7 +535,7 @@ class _AudifactWrappedManager:
                         try:
                             ctx_raw = {"initial_message": initial} if initial is not None else {}
                             built_ctx = wrapper._tracer._build_context_json(ctx_raw, inp_h)
-                            dec = client.submit_decision(
+                            dec = client.log_decision(
                                 decision_type="group_chat_start",
                                 decision_value=wrapper._tracer.agent_name,
                                 public_decision=f"Group chat started: {wrapper._tracer.agent_name}",
@@ -593,7 +593,7 @@ class _AudifactWrappedManager:
 
                                 output_json = raw_output if wrapper._tracer.include_context else None
                                 meta_json = wrapper._tracer._build_outcome_metadata(base_meta)
-                                client.submit_outcome(
+                                client.log_outcome(
                                     decision_event_hash=wrapper._root_dh,
                                     outcome_type="group_chat_complete",
                                     outcome_value=1.0,
@@ -608,7 +608,7 @@ class _AudifactWrappedManager:
                         if wrapper._root_dh:
                             try:
                                 client = wrapper._tracer._get_client()
-                                client.submit_outcome(
+                                client.log_outcome(
                                     decision_event_hash=wrapper._root_dh,
                                     outcome_type="group_chat_error",
                                     outcome_value=0.0,
@@ -633,7 +633,7 @@ class _AudifactWrappedManager:
         try:
             ctx_raw = {"message": initial_message} if initial_message is not None else {}
             built_ctx = self._tracer._build_context_json(ctx_raw, inp_h)
-            dec = client.submit_decision(
+            dec = client.log_decision(
                 decision_type="group_chat_start",
                 decision_value=self._tracer.agent_name,
                 public_decision=f"Group chat started (direct): {self._tracer.agent_name}",
@@ -681,7 +681,7 @@ class _AudifactWrappedManager:
 
                     output_json = raw_output if self._tracer.include_context else None
                     meta_json = self._tracer._build_outcome_metadata(base_meta)
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=self._root_dh,
                         outcome_type="group_chat_complete",
                         outcome_value=1.0,
@@ -695,7 +695,7 @@ class _AudifactWrappedManager:
         except Exception as exc:
             if self._root_dh:
                 try:
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=self._root_dh,
                         outcome_type="group_chat_error",
                         outcome_value=0.0,
@@ -750,7 +750,7 @@ class _AudifactWrappedAgent:
                 hval = ih or "none"
                 self._tracer._log(f"[DEBUG] agent_execution context for '{getattr(self._inner,'name','agent')}' - input_hash={hval} messages_found={mf}")
 
-            dec = client.submit_decision(
+            dec = client.log_decision(
                 decision_type="agent_execution",
                 decision_value=getattr(self._inner, "name", "agent"),
                 public_decision=f"Agent (standalone) reply",
@@ -769,7 +769,7 @@ class _AudifactWrappedAgent:
             if dh:
                 try:
                     output_json = reply if self._tracer.include_context else None
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="agent_response",
                         outcome_value=1.0,
@@ -786,7 +786,7 @@ class _AudifactWrappedAgent:
         except Exception as exc:
             if dh:
                 try:
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="agent_error",
                         outcome_value=0.0,

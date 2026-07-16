@@ -476,7 +476,7 @@ class _AudifactWrappedQueryEngine:
         dh = None
         try:
             pub_dec = _make_decision_public_decision({"query": query_str}, "QueryEngine")
-            dec = client.submit_decision(
+            dec = client.log_decision(
                 decision_type="retrieval",
                 decision_value=query_str[:140],
                 public_decision=pub_dec,
@@ -517,7 +517,7 @@ class _AudifactWrappedQueryEngine:
                         "duration_ms": dur,
                         "num_source_nodes": len(nodes),
                     })
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="response",
                         outcome_value=1.0,
@@ -534,7 +534,7 @@ class _AudifactWrappedQueryEngine:
         except Exception as exc:
             if dh:
                 try:
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="error",
                         outcome_value=0.0,
@@ -557,7 +557,7 @@ class _AudifactWrappedQueryEngine:
         dh = None
         try:
             pub_dec = _make_decision_public_decision({"query": query_str}, "QueryEngine")
-            dec = client.submit_decision(
+            dec = client.log_decision(
                 decision_type="retrieval",
                 decision_value=query_str[:140],
                 public_decision=pub_dec,
@@ -586,7 +586,7 @@ class _AudifactWrappedQueryEngine:
                     pub_out = _make_outcome_public_decision(output, "RAG")
                     out_json = _to_jsonable(output) if self._tracer.include_context else None
                     meta = self._tracer._build_outcome_metadata({"run_id": run_id, "duration_ms": dur, "num_source_nodes": len(nodes)})
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="response",
                         outcome_value=1.0,
@@ -601,7 +601,7 @@ class _AudifactWrappedQueryEngine:
         except Exception as exc:
             if dh:
                 try:
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="error",
                         outcome_value=0.0,
@@ -647,7 +647,7 @@ class _AudifactWrappedRetriever:
         dh = None
         try:
             pub_dec = _make_decision_public_decision({"query": query_str}, "Retriever")
-            dec = client.submit_decision(
+            dec = client.log_decision(
                 decision_type="retrieval",
                 decision_value=query_str[:140],
                 public_decision=pub_dec,
@@ -667,7 +667,7 @@ class _AudifactWrappedRetriever:
                     node_list = self._nodes_to_list(nodes)
                     out_json = {"retrieved_nodes": node_list} if self._tracer.include_context else None
                     pub_out = _make_outcome_public_decision({"retrieved_nodes": node_list}, "Retriever")
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="retrieved",
                         outcome_value=1.0,
@@ -681,7 +681,7 @@ class _AudifactWrappedRetriever:
         except Exception as exc:
             if dh:
                 try:
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="error",
                         outcome_value=0.0,
@@ -701,7 +701,7 @@ class _AudifactWrappedRetriever:
         dh = None
         try:
             pub_dec = _make_decision_public_decision({"query": query_str}, "Retriever")
-            dec = client.submit_decision(
+            dec = client.log_decision(
                 decision_type="retrieval",
                 decision_value=query_str[:140],
                 public_decision=pub_dec,
@@ -720,7 +720,7 @@ class _AudifactWrappedRetriever:
                     node_list = self._nodes_to_list(nodes)
                     out_json = {"retrieved_nodes": node_list} if self._tracer.include_context else None
                     pub_out = _make_outcome_public_decision({"retrieved_nodes": node_list}, "Retriever")
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="retrieved",
                         outcome_value=1.0,
@@ -734,7 +734,7 @@ class _AudifactWrappedRetriever:
         except Exception as exc:
             if dh:
                 try:
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="error",
                         outcome_value=0.0,
@@ -814,7 +814,7 @@ class _AudifactWrappedAgent:
         )
         try:
             pub_dec = _make_decision_public_decision({"message": message}, "Agent")
-            dec = client.submit_decision(
+            dec = client.log_decision(
                 decision_type="agent_execution",
                 decision_value=self._name,
                 public_decision=pub_dec,
@@ -849,7 +849,7 @@ class _AudifactWrappedAgent:
                 "agent_name": self._name,
                 "duration_ms": dur,
             })
-            client.submit_outcome(
+            client.log_outcome(
                 decision_event_hash=dh,
                 outcome_type="agent_response",
                 outcome_value=1.0,
@@ -866,7 +866,7 @@ class _AudifactWrappedAgent:
         if not dh:
             return
         try:
-            client.submit_outcome(
+            client.log_outcome(
                 decision_event_hash=dh,
                 outcome_type="agent_error",
                 outcome_value=0.0,

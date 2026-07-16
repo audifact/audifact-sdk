@@ -96,13 +96,13 @@ class EventCollector:
         self.decisions: List[dict] = []
         self.outcomes: List[dict] = []
 
-    def submit_decision(self, **kwargs):
+    def log_decision(self, **kwargs):
         rec = dict(kwargs)
         rec["_event_hash"] = "demo-" + str(abs(hash(json.dumps(rec, sort_keys=True, default=str))))[:12]
         self.decisions.append(rec)
         return {"event_hash": rec["_event_hash"]}
 
-    def submit_outcome(self, **kwargs):
+    def log_outcome(self, **kwargs):
         rec = dict(kwargs)
         self.outcomes.append(rec)
         return {"status": "ok"}
@@ -117,15 +117,15 @@ class EventRecorder:
         self.decisions: List[dict] = []
         self.outcomes: List[dict] = []
 
-    def submit_decision(self, **kwargs):
-        result = self._inner.submit_decision(**kwargs)
+    def log_decision(self, **kwargs):
+        result = self._inner.log_decision(**kwargs)
         rec = dict(kwargs)
         rec["_event_hash"] = result.get("event_hash")
         self.decisions.append(rec)
         return result
 
-    def submit_outcome(self, **kwargs):
-        result = self._inner.submit_outcome(**kwargs)
+    def log_outcome(self, **kwargs):
+        result = self._inner.log_outcome(**kwargs)
         rec = dict(kwargs)
         rec["_event_hash"] = result.get("event_hash")
         self.outcomes.append(rec)

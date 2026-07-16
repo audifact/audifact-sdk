@@ -142,7 +142,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
 
     # --- Helpers for include_context (clarity over terseness) ---
     def _build_context_json(self, raw_input: Any, inp_hash: Optional[str] = None) -> dict:
-        """Build context_json for submit_decision.
+        """Build context_json for log_decision.
 
         Default (safe): only the hash.
         When tracer.include_context=True: include the full input data (plus hash).
@@ -156,11 +156,11 @@ class AudifactCallbackHandler(BaseCallbackHandler):
         return {"input_hash": inp_hash} if inp_hash else {}
 
     def _build_outcome_metadata(self, base: dict) -> dict:
-        """Build metadata_json for submit_outcome.
+        """Build metadata_json for log_outcome.
 
         Always includes the provided base (with hashes, run_id, duration_ms,
         token_usage, etc.). Large traced outputs should be passed separately
-        via the output_json= parameter to submit_outcome (when include_context=True).
+        via the output_json= parameter to log_outcome (when include_context=True).
         """
         return dict(base) if base else {}
 
@@ -223,7 +223,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
         }
 
         try:
-            dec = self.tracer._get_client().submit_decision(
+            dec = self.tracer._get_client().log_decision(
                 decision_type=d_type,
                 decision_value=d_val,
                 context_json=self._build_context_json(inputs, inp_h),
@@ -262,7 +262,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                     "duration_ms": (time.time() - self._start_times.pop(str(run_id), time.time())) * 1000,
                 }
                 output_json = outputs if self.tracer.include_context else None
-                self.tracer._get_client().submit_outcome(
+                self.tracer._get_client().log_outcome(
                     decision_event_hash=dh,
                     outcome_type="graph_end" if is_graph else "node_end",
                     outcome_value=1.0,
@@ -276,7 +276,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
         if isinstance(outputs, dict) and "__interrupt__" in outputs:
             intr = outputs["__interrupt__"]
             try:
-                self.tracer.client.submit_decision(
+                self.tracer.client.log_decision(
                     decision_type="human_interrupt",
                     decision_value="approval_required",
                     context_json={"interrupt_hash": self.tracer._hash(intr)},
@@ -298,7 +298,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
         dh = self.run_decisions.pop(str(run_id), None)
         if dh:
             try:
-                self.tracer._get_client().submit_outcome(
+                self.tracer._get_client().log_outcome(
                     decision_event_hash=dh,
                     outcome_type="error",
                     outcome_value=0.0,
@@ -351,7 +351,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
         }
 
         try:
-            dec = self.tracer._get_client().submit_decision(
+            dec = self.tracer._get_client().log_decision(
                 decision_type="llm_call",
                 decision_value=model,
                 context_json=self._build_context_json(prompt_data, inp_h),
@@ -385,7 +385,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                     "run_id": str(run_id),
                 }
                 output_json = output_texts if self.tracer.include_context else None
-                self.tracer._get_client().submit_outcome(
+                self.tracer._get_client().log_outcome(
                     decision_event_hash=dh,
                     outcome_type="llm_response",
                     outcome_value=1.0,
@@ -419,7 +419,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
         inp_h = self.tracer._hash(tool_input)
 
         try:
-            dec = self.tracer._get_client().submit_decision(
+            dec = self.tracer._get_client().log_decision(
                 decision_type="tool_call",
                 decision_value=name,
                 context_json=self._build_context_json(tool_input, inp_h),
@@ -445,7 +445,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
             try:
                 base_meta = {"output_hash": out_h, "run_id": str(run_id)}
                 output_json = output if self.tracer.include_context else None
-                self.tracer._get_client().submit_outcome(
+                self.tracer._get_client().log_outcome(
                     decision_event_hash=dh,
                     outcome_type="tool_result",
                     outcome_value=1.0,
@@ -466,7 +466,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
         dh = self.run_decisions.pop(str(run_id), None)
         if dh:
             try:
-                self.tracer._get_client().submit_outcome(
+                self.tracer._get_client().log_outcome(
                     decision_event_hash=dh,
                     outcome_type=f"{kind}_error",
                     outcome_value=0.0,

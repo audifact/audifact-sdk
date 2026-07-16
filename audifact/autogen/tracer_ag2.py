@@ -538,7 +538,7 @@ class _AudifactWrappedModernAgent:
         dh = None
         try:
             pub_dec = _make_decision_public_decision(raw_input, self._name)
-            dec = client.submit_decision(
+            dec = client.log_decision(
                 decision_type="agent_execution",
                 decision_value=self._name,
                 public_decision=pub_dec,
@@ -659,7 +659,7 @@ class _AudifactWrappedModernAgent:
                         }
                     )
                     meta = _to_jsonable(meta)
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="agent_response",
                         outcome_value=1.0,
@@ -681,7 +681,7 @@ class _AudifactWrappedModernAgent:
                         "agent_name": self._name,
                         "error": str(exc)[:300],
                     })
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="agent_error",
                         outcome_value=0.0,
@@ -721,7 +721,7 @@ class _AudifactWrappedModernAgent:
         dh = None
         try:
             pub_dec = _make_decision_public_decision(raw_task, self._name)
-            dec = client.submit_decision(
+            dec = client.log_decision(
                 decision_type="agent_execution",
                 decision_value=self._name,
                 public_decision=pub_dec,
@@ -791,7 +791,7 @@ class _AudifactWrappedModernAgent:
                             "reasoning": reasoning if self._tracer.include_context else None,
                         }
                     ))
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="agent_response",
                         outcome_value=1.0,
@@ -805,7 +805,7 @@ class _AudifactWrappedModernAgent:
             if dh:
                 try:
                     err_meta = _to_jsonable({"run_id": run_id, "agent_name": self._name, "error": str(exc)[:300]})
-                    client.submit_outcome(
+                    client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="agent_error",
                         outcome_value=0.0,

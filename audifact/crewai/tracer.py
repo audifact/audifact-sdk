@@ -356,7 +356,7 @@ class AudifactTracer:
 
     # --- Helpers for include_context (clarity over terseness, matching LangGraph) ---
     def _build_context_json(self, raw_input: Any, inp_hash: Optional[str] = None) -> dict:
-        """Build context_json for submit_decision.
+        """Build context_json for log_decision.
         Default (safe): only the hash.
         When include_context=True: include the full input data (plus hash).
         """
@@ -368,11 +368,11 @@ class AudifactTracer:
         return {"input_hash": inp_hash} if inp_hash else {}
 
     def _build_outcome_metadata(self, base: dict) -> dict:
-        """Build metadata_json for submit_outcome.
+        """Build metadata_json for log_outcome.
 
         Always includes base fields (duration_ms, output_hash, task_id, agent_role, etc.).
         The traced large output/result should be passed separately via output_json=
-        to submit_outcome when include_context=True.
+        to log_outcome when include_context=True.
         """
         return dict(base) if base else {}
 
@@ -398,7 +398,7 @@ class AudifactTracer:
 
     # --- Helpers for include_context (clarity over terseness, matching LangGraph) ---
     def _build_context_json2(self, raw_input: Any, inp_hash: Optional[str] = None) -> dict:
-        """Build context_json for submit_decision.
+        """Build context_json for log_decision.
 
         Default (safe): only the hash.
         When include_context=True: include the full input data (plus hash).
@@ -412,7 +412,7 @@ class AudifactTracer:
         return {"input_hash": inp_hash} if inp_hash else {}
 
     def _build_outcome_metadata2(self, base: dict) -> dict:
-        """(Legacy) Build metadata_json for submit_outcome.
+        """(Legacy) Build metadata_json for log_outcome.
         See _build_outcome_metadata for current usage.
         """
         return dict(base) if base else {}
@@ -450,7 +450,7 @@ class AudifactTracer:
             root_dh = None
             try:
                 crew_input = kwargs or (args[0] if args else None)
-                dec = client.submit_decision(
+                dec = client.log_decision(
                     decision_type="crew_run",
                     decision_value=tracer.agent_name,
                     public_decision=f"Crew run started: {tracer.agent_name}",
@@ -534,7 +534,7 @@ class AudifactTracer:
                             "parent_decision_hash": self._get_parent(),
                             "parent_event_hash": self._get_parent(),
                         }
-                        dec = self._client.submit_decision(
+                        dec = self._client.log_decision(
                             decision_type="agent_execution",
                             decision_value=role,
                             public_decision=f"Agent executing: {role}",
@@ -562,7 +562,7 @@ class AudifactTracer:
                                 "output_hash": out_h,
                             }
                             output_json = self._tracer._prepare_output_json(result) if self._tracer.include_context else None
-                            self._client.submit_outcome(
+                            self._client.log_outcome(
                                 decision_event_hash=dh,
                                 outcome_type="agent_final_answer",
                                 outcome_value=1.0,
@@ -574,7 +574,7 @@ class AudifactTracer:
                         dur = round((time.time() - agent_start) * 1000)
                         if dh:
                             try:
-                                self._client.submit_outcome(
+                                self._client.log_outcome(
                                     decision_event_hash=dh,
                                     outcome_type="agent_error",
                                     outcome_value=0.0,
@@ -646,7 +646,7 @@ class AudifactTracer:
                             "parent_decision_hash": self._get_parent(),
                             "parent_event_hash": self._get_parent(),
                         }
-                        dec = self._client.submit_decision(
+                        dec = self._client.log_decision(
                             decision_type="task_execution",
                             decision_value=task_name,
                             public_decision=f"Task: {task_name}",
@@ -674,7 +674,7 @@ class AudifactTracer:
                                 "output_hash": out_h,
                             }
                             output_json = self._tracer._prepare_output_json(output) if self._tracer.include_context else None
-                            self._client.submit_outcome(
+                            self._client.log_outcome(
                                 decision_event_hash=dh,
                                 outcome_type="task_complete",
                                 outcome_value=1.0,
@@ -686,7 +686,7 @@ class AudifactTracer:
                         dur = round((time.time() - task_start) * 1000)
                         if dh:
                             try:
-                                self._client.submit_outcome(
+                                self._client.log_outcome(
                                     decision_event_hash=dh,
                                     outcome_type="task_error",
                                     outcome_value=0.0,
@@ -746,7 +746,7 @@ class AudifactTracer:
                             "result_hash": out_h,
                         }
                         output_json = tracer._prepare_output_json(result) if tracer.include_context else None
-                        client.submit_outcome(
+                        client.log_outcome(
                             decision_event_hash=root_dh,
                             outcome_type="crew_complete",
                             outcome_value=1.0,
@@ -760,7 +760,7 @@ class AudifactTracer:
                 dur = round((time.time() - start_time) * 1000)
                 if root_dh:
                     try:
-                        client.submit_outcome(
+                        client.log_outcome(
                             decision_event_hash=root_dh,
                             outcome_type="crew_error",
                             outcome_value=0.0,

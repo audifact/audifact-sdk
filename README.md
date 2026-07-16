@@ -12,7 +12,7 @@ Official Python SDK for [Audifact](https://github.com/audifact/audifact) — sig
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.3.0"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.3.1"
 ```
 
 Optional framework extras:
@@ -53,12 +53,12 @@ client = AudifactClient(
 )
 
 ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-decision = client.submit_decision(
+decision = client.log_decision(
     context_json={"rsi": 28, "market_regime": "trend"},
     public_decision="Enter BTC long — RSI oversold",
     ts=ts,
 )
-outcome = client.submit_outcome(
+outcome = client.log_outcome(
     decision_event_hash=decision["event_hash"],
     outcome_type="pnl",
     outcome_value=1.0,
@@ -81,7 +81,7 @@ client = AudifactClient(
     # default_organization_id="your-org-uuid",  # only needed for multi-org
 )
 client.ensure_agent("my-agent")
-decision = client.submit_decision(
+decision = client.log_decision(
     context_json={"rsi": 28},
     public_decision="Hold — awaiting confirmation",
     ts=ts,
@@ -97,7 +97,7 @@ Agents can use Audifact via MCP tools on the same API host (no separate service)
 - `GET /mcp/tools` — discover tools and JSON Schema inputs
 - `POST /mcp/call` — invoke a tool with `{"name": "...", "arguments": {...}}`
 
-Authenticate with `X-API-Key`. Core tools: `submit_decision`, `submit_outcome`, `get_proof`, `register_agent`, `list_my_recent_decisions`.
+Authenticate with `X-API-Key`. Core tools: `log_decision`, `log_outcome`, `get_proof`, `register_agent`, `list_my_recent_decisions`.
 
 ## LangGraph
 
@@ -192,7 +192,8 @@ Set `AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE` and optionally `AUDIFACT_BASE_URL=ht
 - `get_or_create_org()` — resolve org via API key (cached; auto-called when `api_key` is set)
 - `ensure_agent(name="default-agent")` — register agent if needed
 - `register_or_get_agent(name, organization_id=None)` — explicit agent registration
-- `submit_decision(...)` / `submit_outcome(...)` — auto-register agent on first use
+- `log_decision(...)` / `log_outcome(...)` — auto-register agent on first use
+- `submit_decision(...)` / `submit_outcome(...)` — deprecated aliases for `log_*`
 - `submit_event(payload)` — low-level signed `POST /events`
 
 Billing note: API-key submissions are billable on hosted Audifact. Dashboard test events are not submitted through this SDK path.

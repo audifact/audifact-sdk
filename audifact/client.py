@@ -1,4 +1,4 @@
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 import base64
 import json
@@ -446,7 +446,7 @@ class AudifactClient:
 
                 raise
 
-    def submit_decision(
+    def log_decision(
         self,
         *,
         organization_id: str | None = None,
@@ -456,6 +456,7 @@ class AudifactClient:
         metadata_json: Optional[dict] = None,
         **kwargs,
     ):
+        """Log a decision event to the ledger (signed POST /events)."""
         payload = {
             "organization_id": self._resolve_organization_id(organization_id),
             "event_type": "decision",
@@ -469,7 +470,7 @@ class AudifactClient:
         self._ensure_agent_for_submit()
         return self.submit_event(payload)
 
-    def submit_outcome(
+    def log_outcome(
         self,
         *,
         organization_id: str | None = None,
@@ -482,6 +483,7 @@ class AudifactClient:
         retry: bool = True,
         **kwargs,
     ):
+        """Log an outcome event linked to a prior decision (signed POST /events)."""
         payload = {
             "organization_id": self._resolve_organization_id(organization_id),
             "event_type": "outcome",
@@ -503,3 +505,11 @@ class AudifactClient:
 
         self._ensure_agent_for_submit()
         return self.submit_event(payload, retry=retry)
+
+    def submit_decision(self, **kwargs):
+        """Deprecated alias for :meth:`log_decision`. Prefer ``log_decision()``."""
+        return self.log_decision(**kwargs)
+
+    def submit_outcome(self, **kwargs):
+        """Deprecated alias for :meth:`log_outcome`. Prefer ``log_outcome()``."""
+        return self.log_outcome(**kwargs)

@@ -550,7 +550,7 @@ class _TraceMixin:
             return "retrieval", "retrieved", "error", "Retriever"
         return "chain_execution", "chain_response", "error", "Chain"
 
-    def _submit_decision(self, client: Any, inp: Any, run_id: str) -> Optional[str]:
+    def _log_decision(self, client: Any, inp: Any, run_id: str) -> Optional[str]:
         dec_type, _, _, prefix = self._decision_outcome_types()
         norm = _normalize_input(inp)
         inp_h = self._tracer._hash(norm)
@@ -563,7 +563,7 @@ class _TraceMixin:
                 "target_type": str(type(self._inner)),
                 "target_name": self._name,
             })
-            dec = client.submit_decision(
+            dec = client.log_decision(
                 decision_type=dec_type,
                 decision_value=dec_val[:140] if dec_val else self._name,
                 public_decision=pub,
@@ -578,7 +578,7 @@ class _TraceMixin:
             self._tracer._log(f"[ERROR] decision failed: {e}")
             return None
 
-    def _submit_outcome(
+    def _log_outcome(
         self,
         client: Any,
         dh: Optional[str],
@@ -605,7 +605,7 @@ class _TraceMixin:
                 meta["num_documents"] = output["num_documents"]
             if output.get("tool_calls"):
                 meta["num_tool_steps"] = len(output["tool_calls"])
-            client.submit_outcome(
+            client.log_outcome(
                 decision_event_hash=dh,
                 outcome_type=out_type,
                 outcome_value=1.0,
@@ -623,7 +623,7 @@ class _TraceMixin:
             return
         _, _, default_err, _ = self._decision_outcome_types()
         try:
-            client.submit_outcome(
+            client.log_outcome(
                 decision_event_hash=dh,
                 outcome_type=err_type or default_err,
                 outcome_value=0.0,
@@ -643,13 +643,13 @@ class _AudifactWrappedRunnable(_TraceMixin):
         client = self._tracer._get_client()
         run_id = str(uuid4())
         start = time.time()
-        dh = self._submit_decision(client, input, run_id)
+        dh = self._log_decision(client, input, run_id)
         try:
             if config is not None:
                 result = self._inner.invoke(input, config, **kwargs)
             else:
                 result = self._inner.invoke(input, **kwargs)
-            self._submit_outcome(client, dh, result, run_id, start)
+            self._log_outcome(client, dh, result, run_id, start)
             return result
         except Exception as exc:
             self._submit_error(client, dh, run_id, exc)
@@ -659,13 +659,13 @@ class _AudifactWrappedRunnable(_TraceMixin):
         client = self._tracer._get_client()
         run_id = str(uuid4())
         start = time.time()
-        dh = self._submit_decision(client, input, run_id)
+        dh = self._log_decision(client, input, run_id)
         try:
             if config is not None:
                 result = await self._inner.ainvoke(input, config, **kwargs)
             else:
                 result = await self._inner.ainvoke(input, **kwargs)
-            self._submit_outcome(client, dh, result, run_id, start)
+            self._log_outcome(client, dh, result, run_id, start)
             return result
         except Exception as exc:
             self._submit_error(client, dh, run_id, exc)
@@ -713,10 +713,10 @@ class _AudifactWrappedRetriever(_TraceMixin):
         client = self._tracer._get_client()
         run_id = str(uuid4())
         start = time.time()
-        dh = self._submit_decision(client, input, run_id)
+        dh = self._log_decision(client, input, run_id)
         try:
             result = await self._inner.ainvoke(input, **kwargs)
-            self._submit_outcome(client, dh, result, run_id, start)
+            self._log_outcome(client, dh, result, run_id, start)
             return result
         except Exception as exc:
             self._submit_error(client, dh, run_id, exc)
@@ -726,7 +726,7 @@ class _AudifactWrappedRetriever(_TraceMixin):
         client = self._tracer._get_client()
         run_id = str(uuid4())
         start = time.time()
-        dh = self._submit_decision(client, query, run_id)
+        dh = self._log_decision(client, query, run_id)
         try:
             if hasattr(self._inner, "invoke"):
                 result = self._inner.invoke(query, **kwargs)
@@ -734,7 +734,7 @@ class _AudifactWrappedRetriever(_TraceMixin):
                 result = self._inner.get_relevant_documents(query, **kwargs)
             else:
                 raise AttributeError("Retriever has no invoke or get_relevant_documents")
-            self._submit_outcome(client, dh, result, run_id, start)
+            self._log_outcome(client, dh, result, run_id, start)
             return result
         except Exception as exc:
             self._submit_error(client, dh, run_id, exc)

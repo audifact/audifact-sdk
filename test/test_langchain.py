@@ -13,12 +13,12 @@ class _Collector:
         self.decisions: List[dict] = []
         self.outcomes: List[dict] = []
 
-    def submit_decision(self, **kwargs):
+    def log_decision(self, **kwargs):
         self.decisions.append(dict(kwargs))
         h = "test-" + str(abs(hash(json.dumps(kwargs, sort_keys=True, default=str))))[:10]
         return {"event_hash": h}
 
-    def submit_outcome(self, **kwargs):
+    def log_outcome(self, **kwargs):
         self.outcomes.append(dict(kwargs))
         return {"status": "ok"}
 
