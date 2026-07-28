@@ -541,7 +541,7 @@ class _AudifactWrappedModernAgent:
             dec = client.log_decision(
                 decision_type="agent_execution",
                 decision_value=self._name,
-                public_decision=pub_dec,
+                public_decision_label=pub_dec,
                 context_json=cjson,
                 metadata_json=_to_jsonable({
                     "run_id": run_id,
@@ -665,7 +665,7 @@ class _AudifactWrappedModernAgent:
                         outcome_value=1.0,
                         metadata_json=meta,
                         output_json=out_json,
-                        public_decision=pub_out,
+                        public_outcome_label=pub_out,
                     )
                     if self._tracer.debug:
                         self._tracer._log(f"[AG2] agent_response for {self._name} (structured={bool(output_json)})")
@@ -724,7 +724,7 @@ class _AudifactWrappedModernAgent:
             dec = client.log_decision(
                 decision_type="agent_execution",
                 decision_value=self._name,
-                public_decision=pub_dec,
+                public_decision_label=pub_dec,
                 context_json=cjson,
                 metadata_json=_to_jsonable({"run_id": run_id, "agent_name": self._name}),
             )
@@ -797,7 +797,7 @@ class _AudifactWrappedModernAgent:
                         outcome_value=1.0,
                         metadata_json=meta,
                         output_json=out_json,
-                        public_decision=pub_out,
+                        public_outcome_label=pub_out,
                     )
                 except Exception as e:
                     self._tracer._log(f"[ERROR] agent_response outcome failed: {e}")

@@ -463,7 +463,7 @@ class _AudifactWrappedManager:
                         dec = c.log_decision(
                             decision_type="agent_execution",
                             decision_value=agent_name,
-                            public_decision=f"Agent speaking: {agent_name}",
+                            public_decision_label=f"Agent speaking: {agent_name}",
                             context_json=context_json,
                             metadata_json={
                                 "run_id": getattr(wr, "_run_id", None),
@@ -538,7 +538,7 @@ class _AudifactWrappedManager:
                             dec = client.log_decision(
                                 decision_type="group_chat_start",
                                 decision_value=wrapper._tracer.agent_name,
-                                public_decision=f"Group chat started: {wrapper._tracer.agent_name}",
+                                public_decision_label=f"Group chat started: {wrapper._tracer.agent_name}",
                                 context_json=built_ctx,
                                 metadata_json={
                                     "run_id": wrapper._run_id,
@@ -636,7 +636,7 @@ class _AudifactWrappedManager:
             dec = client.log_decision(
                 decision_type="group_chat_start",
                 decision_value=self._tracer.agent_name,
-                public_decision=f"Group chat started (direct): {self._tracer.agent_name}",
+                public_decision_label=f"Group chat started (direct): {self._tracer.agent_name}",
                 context_json=built_ctx,
                 metadata_json={
                     "run_id": self._run_id,
@@ -753,7 +753,7 @@ class _AudifactWrappedAgent:
             dec = client.log_decision(
                 decision_type="agent_execution",
                 decision_value=getattr(self._inner, "name", "agent"),
-                public_decision=f"Agent (standalone) reply",
+                public_decision_label=f"Agent (standalone) reply",
                 context_json=cjson,
                 metadata_json={"run_id": run_id, "agent_name": getattr(self._inner, "name", "")},
             )

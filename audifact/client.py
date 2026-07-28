@@ -1,4 +1,4 @@
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 
 import base64
 import json
@@ -452,6 +452,7 @@ class AudifactClient:
         organization_id: str | None = None,
         scenario_hash: Optional[str] = None,
         context_json: Optional[dict] = None,
+        public_context_json: Optional[dict] = None,
         ts: Optional[str] = None,
         metadata_json: Optional[dict] = None,
         **kwargs,
@@ -465,6 +466,8 @@ class AudifactClient:
             "ts": ts,
             "metadata_json": metadata_json,
         }
+        if public_context_json is not None:
+            payload["public_context_json"] = public_context_json
         payload.update(kwargs)
 
         self._ensure_agent_for_submit()
@@ -480,6 +483,7 @@ class AudifactClient:
         ts: Optional[str] = None,
         metadata_json: Optional[dict] = None,
         output_json: Optional[dict] = None,
+        public_output_json: Optional[dict] = None,
         retry: bool = True,
         **kwargs,
     ):
@@ -500,6 +504,9 @@ class AudifactClient:
 
         if output_json is not None:
             payload["output_json"] = output_json
+
+        if public_output_json is not None:
+            payload["public_output_json"] = public_output_json
 
         payload.update(kwargs)
 

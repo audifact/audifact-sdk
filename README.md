@@ -55,13 +55,18 @@ client = AudifactClient(
 ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 decision = client.log_decision(
     context_json={"rsi": 28, "market_regime": "trend"},
-    public_decision="Enter BTC long — RSI oversold",
+    public_decision_label="Enter BTC long - RSI oversold",
+    public_context_json={"timeframe": "4h", "rsi": 28},
     ts=ts,
 )
 outcome = client.log_outcome(
     decision_event_hash=decision["event_hash"],
     outcome_type="pnl",
     outcome_value=1.0,
+    public_outcome_label="pnl = +1.0",
+    public_outcome_type="pnl",
+    public_outcome_value=1.0,
+    public_output_json={"result": "win", "pnl": 1.0},
     ts=ts,
 )
 
@@ -83,7 +88,7 @@ client = AudifactClient(
 client.ensure_agent("my-agent")
 decision = client.log_decision(
     context_json={"rsi": 28},
-    public_decision="Hold — awaiting confirmation",
+    public_decision_label="Hold — awaiting confirmation",
     ts=ts,
 )
 ```

@@ -479,7 +479,7 @@ class _AudifactWrappedQueryEngine:
             dec = client.log_decision(
                 decision_type="retrieval",
                 decision_value=query_str[:140],
-                public_decision=pub_dec,
+                public_decision_label=pub_dec,
                 context_json=cjson,
                 metadata_json=_to_jsonable({
                     "run_id": run_id,
@@ -523,7 +523,7 @@ class _AudifactWrappedQueryEngine:
                         outcome_value=1.0,
                         metadata_json=meta,
                         output_json=out_json,
-                        public_decision=pub_out,
+                        public_outcome_label=pub_out,
                     )
                     if self._tracer.debug:
                         self._tracer._log(f"[LlamaIndex] response dh={dh} nodes={len(nodes)}")
@@ -560,7 +560,7 @@ class _AudifactWrappedQueryEngine:
             dec = client.log_decision(
                 decision_type="retrieval",
                 decision_value=query_str[:140],
-                public_decision=pub_dec,
+                public_decision_label=pub_dec,
                 context_json=cjson,
                 metadata_json=_to_jsonable({"run_id": run_id}),
             )
@@ -592,7 +592,7 @@ class _AudifactWrappedQueryEngine:
                         outcome_value=1.0,
                         metadata_json=meta,
                         output_json=out_json,
-                        public_decision=pub_out,
+                        public_outcome_label=pub_out,
                     )
                 except Exception as e:
                     self._tracer._log(f"[ERROR] async outcome failed: {e}")
@@ -650,7 +650,7 @@ class _AudifactWrappedRetriever:
             dec = client.log_decision(
                 decision_type="retrieval",
                 decision_value=query_str[:140],
-                public_decision=pub_dec,
+                public_decision_label=pub_dec,
                 context_json=cjson,
                 metadata_json={"run_id": run_id},
             )
@@ -673,7 +673,7 @@ class _AudifactWrappedRetriever:
                         outcome_value=1.0,
                         metadata_json=self._tracer._build_outcome_metadata({"run_id": run_id, "duration_ms": dur, "num_nodes": len(nodes)}),
                         output_json=out_json,
-                        public_decision=pub_out,
+                        public_outcome_label=pub_out,
                     )
                 except Exception as e:
                     self._tracer._log(f"[ERROR] retrieval outcome: {e}")
@@ -704,7 +704,7 @@ class _AudifactWrappedRetriever:
             dec = client.log_decision(
                 decision_type="retrieval",
                 decision_value=query_str[:140],
-                public_decision=pub_dec,
+                public_decision_label=pub_dec,
                 context_json=cjson,
                 metadata_json={"run_id": run_id},
             )
@@ -726,7 +726,7 @@ class _AudifactWrappedRetriever:
                         outcome_value=1.0,
                         metadata_json=self._tracer._build_outcome_metadata({"run_id": run_id, "duration_ms": dur, "num_nodes": len(nodes)}),
                         output_json=out_json,
-                        public_decision=pub_out,
+                        public_outcome_label=pub_out,
                     )
                 except Exception as e:
                     self._tracer._log(f"[ERROR] async outcome: {e}")
@@ -817,7 +817,7 @@ class _AudifactWrappedAgent:
             dec = client.log_decision(
                 decision_type="agent_execution",
                 decision_value=self._name,
-                public_decision=pub_dec,
+                public_decision_label=pub_dec,
                 context_json=cjson,
                 metadata_json={"run_id": run_id, "agent_name": self._name},
             )
@@ -855,7 +855,7 @@ class _AudifactWrappedAgent:
                 outcome_value=1.0,
                 metadata_json=meta,
                 output_json=out_json,
-                public_decision=pub_out,
+                public_outcome_label=pub_out,
             )
             if self._tracer.debug:
                 self._tracer._log(f"[LlamaIndex] agent_response dh={dh}")

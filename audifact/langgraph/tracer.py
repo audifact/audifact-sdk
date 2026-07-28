@@ -228,7 +228,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                 decision_value=d_val,
                 context_json=self._build_context_json(inputs, inp_h),
                 metadata_json=meta,
-                public_decision=public,
+                public_decision_label=public,
             )
             dh = dec.get("event_hash")
             self.run_decisions[str(run_id)] = dh
@@ -284,7 +284,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                         "run_id": str(run_id),
                         "graph_decision": self.graph_decision_hash,
                     },
-                    public_decision="Graph interrupted for human input/approval",
+                    public_decision_label="Graph interrupted for human input/approval",
                 )
             except Exception as e:
                 self._log(f"interrupt log failed: {e}")
@@ -356,7 +356,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                 decision_value=model,
                 context_json=self._build_context_json(prompt_data, inp_h),
                 metadata_json=meta,
-                public_decision=f"LLM call: {model}",
+                public_decision_label=f"LLM call: {model}",
             )
             self.run_decisions[str(run_id)] = dec.get("event_hash")
         except Exception as e:
@@ -428,7 +428,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                     "run_id": str(run_id),
                     "parent_run_id": str(parent_run_id) if parent_run_id else None,
                 },
-                public_decision=f"Tool call: {name}",
+                public_decision_label=f"Tool call: {name}",
             )
             self.run_decisions[str(run_id)] = dec.get("event_hash")
         except Exception as e:

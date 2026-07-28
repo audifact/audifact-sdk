@@ -99,7 +99,7 @@ def test_chain_response_public_decision_is_clean_and_short():
     traced = tracer.wrap(_MockChain())
     traced.invoke("What is the liability cap?")
 
-    pub = collector.outcomes[0]["public_decision"]
+    pub = collector.outcomes[0].get("public_outcome_label") or collector.outcomes[0].get("public_decision_label")
     assert pub.startswith("Chain Response:")
     assert len(pub) <= 90
     assert "liability" in pub.lower() or "answer" in pub.lower()

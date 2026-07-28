@@ -566,7 +566,7 @@ class _TraceMixin:
             dec = client.log_decision(
                 decision_type=dec_type,
                 decision_value=dec_val[:140] if dec_val else self._name,
-                public_decision=pub,
+                public_decision_label=pub,
                 context_json=cjson,
                 metadata_json=meta,
             )
@@ -611,7 +611,7 @@ class _TraceMixin:
                 outcome_value=1.0,
                 metadata_json=_to_jsonable(meta),
                 output_json=out_json,
-                public_decision=pub,
+                public_outcome_label=pub,
             )
             if self._tracer.debug:
                 self._tracer._log(f"[LangChain] {out_type} dh={dh}")

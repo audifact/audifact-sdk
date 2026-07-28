@@ -453,7 +453,7 @@ class AudifactTracer:
                 dec = client.log_decision(
                     decision_type="crew_run",
                     decision_value=tracer.agent_name,
-                    public_decision=f"Crew run started: {tracer.agent_name}",
+                    public_decision_label=f"Crew run started: {tracer.agent_name}",
                     context_json=tracer._build_context_json(crew_input),
                     metadata_json={
                         "run_id": run_id,
@@ -537,7 +537,7 @@ class AudifactTracer:
                         dec = self._client.log_decision(
                             decision_type="agent_execution",
                             decision_value=role,
-                            public_decision=f"Agent executing: {role}",
+                            public_decision_label=f"Agent executing: {role}",
                             context_json=self._tracer._build_context_json(agent_input, inp_h),
                             metadata_json=meta,
                         )
@@ -649,7 +649,7 @@ class AudifactTracer:
                         dec = self._client.log_decision(
                             decision_type="task_execution",
                             decision_value=task_name,
-                            public_decision=f"Task: {task_name}",
+                            public_decision_label=f"Task: {task_name}",
                             context_json=self._tracer._build_context_json(context, inp_h),
                             metadata_json=meta,
                         )

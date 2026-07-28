@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0
+
+### Breaking
+
+- Dropped legacy public text fields `public_decision` / `public_context`.
+- Use typed public mirrors instead:
+  - Decision: `public_decision_type`, `public_decision_value`, `public_decision_label`
+  - Outcome: `public_outcome_type`, `public_outcome_value`, `public_outcome_label`
+- Added private `outcome_label` (account-only), mirroring `decision_label`.
+- Public proof pages never display private `outcome_type` / `outcome_value` — set `public_outcome_*` if you want them shown.
+- Framework tracers emit `public_decision_label` / `public_outcome_label`.
+
+### Added
+
+- Optional `public_context_json` on `log_decision()` and `public_output_json` on `log_outcome()` — structured fields shown on public proof pages (server stores gzip blobs; event hash includes content hashes only).
+
 ## 0.3.1
 
 ### Changed
