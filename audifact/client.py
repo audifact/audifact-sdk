@@ -1,4 +1,4 @@
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 import base64
 import json
@@ -30,6 +30,9 @@ class AudifactError(Exception):
 class AudifactClient:
     """
     Minimal, correct SDK for Audifact event ingestion.
+
+    Pass ``api_key`` for normal use: the server scopes organization from the
+    key. Do not send ``organization_id`` on events or agent registration.
 
     Responsibilities:
     - sign payloads
@@ -77,8 +80,8 @@ class AudifactClient:
 
         if api_key:
             self.session.headers["X-API-Key"] = api_key
-            if not self.default_organization_id:
-                self.get_or_create_org()
+            # Org is derived server-side from the API key. No client-side
+            # organization_id is required for /events or /agents.
 
         if False:
             self.session = requests.Session()
@@ -165,28 +168,24 @@ class AudifactClient:
 
         self._log(f"ERROR {code}: {message}")
 
-        if (
-            code == "API_KEY_ORG_MISMATCH"
-            and _org_retry
-            and self.session.headers.get("X-API-Key")
-        ):
-            self._log("Re-resolving organization after API_KEY_ORG_MISMATCH")
-            self._org_cache = None
-            self.default_organization_id = None
-            org = self.get_or_create_org()
-            refreshed = dict(payload)
-            refreshed["organization_id"] = org["id"]
-            return self._post(path, refreshed, _org_retry=False)
-
         raise AudifactError(code, message, resp.status_code)
 
-    def _resolve_organization_id(self, organization_id: str | None) -> str:
+    def _has_api_key(self) -> bool:
+        return bool(self.session.headers.get("X-API-Key"))
 
+    def _resolve_organization_id(self, organization_id: str | None) -> str | None:
+        """Return org id for rare no-API-key (dev) paths.
+
+        With an API key, organization is server-derived - clients should omit it.
+        """
+        if self._has_api_key():
+            return None
         resolved = organization_id or self.default_organization_id
         if not resolved:
             raise AudifactError(
                 "ORGANIZATION_ID_REQUIRED",
-                "Pass organization_id, or just provide api_key (auto-resolves single org). For multi-org use default_organization_id or explicit.",
+                "Provide api_key (recommended - org is taken from the key). "
+                "Without a key (dev only), pass organization_id or default_organization_id.",
             )
         return resolved
 
@@ -205,8 +204,9 @@ class AudifactClient:
 
     def _org_resolution_hint(self) -> str:
         return (
-            "With api_key, org is auto-resolved (single org default). "
-            "For multi-org, pass default_organization_id=... or explicit (from dashboard API keys)."
+            "With api_key, organization is always taken from the key server-side "
+            "(create one key per org for multi-org). "
+            "Without a key (dev only), pass organization_id or default_organization_id."
         )
 
     def _parse_api_error(self, resp: requests.Response) -> tuple[str, str]:
@@ -341,13 +341,14 @@ class AudifactClient:
         if self._agent_id_cache:
             return self._agent_id_cache
 
-        org_id = self._resolve_organization_id(organization_id)
-
         payload = {
-            "organization_id": org_id,
             "name": name,
             "public_key": self.public_key,
         }
+        # Only send org without API key (dev/test). With a key, server sets org.
+        org_id = self._resolve_organization_id(organization_id)
+        if org_id:
+            payload["organization_id"] = org_id
 
         try:
             resp = self.session.post(
@@ -395,7 +396,9 @@ class AudifactClient:
         if self._agent_id_cache:
             return
 
-        if not self.default_organization_id:
+        # With API key, /agents derives org from the key. Without a key (dev),
+        # resolve org first so body can include organization_id.
+        if not self._has_api_key() and not self.default_organization_id:
             self.get_or_create_org()
 
         self._log(
@@ -457,18 +460,26 @@ class AudifactClient:
         metadata_json: Optional[dict] = None,
         **kwargs,
     ):
-        """Log a decision event to the ledger (signed POST /events)."""
+        """Log a decision event to the ledger (signed POST /events).
+
+        With ``api_key``, omit ``organization_id`` - the server sets it from the key.
+        """
         payload = {
-            "organization_id": self._resolve_organization_id(organization_id),
             "event_type": "decision",
             "scenario_hash": scenario_hash,
             "context_json": context_json,
             "ts": ts,
             "metadata_json": metadata_json,
         }
+        org_id = self._resolve_organization_id(organization_id)
+        if org_id:
+            payload["organization_id"] = org_id
         if public_context_json is not None:
             payload["public_context_json"] = public_context_json
         payload.update(kwargs)
+        # Never let kwargs re-introduce org when using an API key.
+        if self._has_api_key():
+            payload.pop("organization_id", None)
 
         self._ensure_agent_for_submit()
         return self.submit_event(payload)
@@ -487,14 +498,20 @@ class AudifactClient:
         retry: bool = True,
         **kwargs,
     ):
-        """Log an outcome event linked to a prior decision (signed POST /events)."""
+        """Log an outcome event linked to a prior decision (signed POST /events).
+
+        With ``api_key``, omit ``organization_id`` - the server sets it from the key.
+        """
         payload = {
-            "organization_id": self._resolve_organization_id(organization_id),
             "event_type": "outcome",
             "decision_event_hash": decision_event_hash,
             "outcome_type": outcome_type,
             "outcome_value": outcome_value,
         }
+
+        org_id = self._resolve_organization_id(organization_id)
+        if org_id:
+            payload["organization_id"] = org_id
 
         if ts is not None:
             payload["ts"] = ts
@@ -509,6 +526,8 @@ class AudifactClient:
             payload["public_output_json"] = public_output_json
 
         payload.update(kwargs)
+        if self._has_api_key():
+            payload.pop("organization_id", None)
 
         self._ensure_agent_for_submit()
         return self.submit_event(payload, retry=retry)

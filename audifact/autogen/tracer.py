@@ -231,7 +231,7 @@ class AudifactTracer:
                     f"Agent '{self.agent_name}' registered.\n"
                     f"AutoGen GroupChats will now emit auditable events.\n\n"
                     f"Next steps:\n"
-                    f"  • Run your group chat — events appear in the ledger\n"
+                    f"  • Run your group chat - events appear in the ledger\n"
                     f"  • View at dashboard / explorer\n"
                     f"\n",
                     flush=True,

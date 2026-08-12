@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.5.0
+
+### Changed (org from API key)
+
+- **Organization is always taken from the API key server-side.** With `api_key=...`,
+  `log_decision` / `log_outcome` / `register_or_get_agent` do **not** send
+  `organization_id` in the request body (any kwargs value is stripped).
+- Multi-org: create **one API key per organization** (do not pass body org ids).
+- Init no longer eagerly calls `get_or_create_org()` when `api_key` is set
+  (submit path does not need a client-side org uuid).
+- Removed the client retry on `API_KEY_ORG_MISMATCH` (server ignores client org
+  and sets org from the key).
+
+### Soft-compatible
+
+- Passing `organization_id=` with an API key is ignored by this SDK and by
+  current Audifact servers (key wins). No client code change is *required* for
+  0.4.x users who already use `api_key`, but new code should omit org entirely.
+- Without `api_key` (local/dev only), `organization_id` /
+  `default_organization_id` still work as before.
+- `get_or_create_org()` remains available if you need the org uuid for explorer
+  links or tooling; it is optional for event ingest.
+
+### Docs
+
+- README, install pins, and API surface updated for the key-scoped model.
+
 ## 0.4.0
 
 ### Breaking
@@ -9,12 +36,12 @@
   - Decision: `public_decision_type`, `public_decision_value`, `public_decision_label`
   - Outcome: `public_outcome_type`, `public_outcome_value`, `public_outcome_label`
 - Added private `outcome_label` (account-only), mirroring `decision_label`.
-- Public proof pages never display private `outcome_type` / `outcome_value` — set `public_outcome_*` if you want them shown.
+- Public proof pages never display private `outcome_type` / `outcome_value` - set `public_outcome_*` if you want them shown.
 - Framework tracers emit `public_decision_label` / `public_outcome_label`.
 
 ### Added
 
-- Optional `public_context_json` on `log_decision()` and `public_output_json` on `log_outcome()` — structured fields shown on public proof pages (server stores gzip blobs; event hash includes content hashes only).
+- Optional `public_context_json` on `log_decision()` and `public_output_json` on `log_outcome()` - structured fields shown on public proof pages (server stores gzip blobs; event hash includes content hashes only).
 
 ## 0.3.1
 

@@ -125,7 +125,7 @@ class AudifactTracer:
     - Latency, model, roles, task ids in metadata
     - Non-breaking: all logging is best-effort
     - Safe: pure wrapper classes only (no setattr whatsoever on Pydantic Task or Agent)
-    - Auto org resolution from API key (no default_organization_id required)
+    - Organization scoped from API key server-side (no client organization_id)
     - Works from host or docker (defaults to http://localhost:8000)
     - Opt-in `include_context=True` to store full inputs (in context_json on decisions)
       and full outputs/results (via output_json on outcomes; small metadata stays in metadata_json). Default=False for privacy.
@@ -248,7 +248,7 @@ class AudifactTracer:
                     f"Agent '{self.agent_name}' and default org will be auto-created/resolved.\n"
                     f"CrewAI runs will now automatically log to Audifact.\n\n"
                     f"Next steps:\n"
-                    f"  • Run your crew — events appear in the ledger\n"
+                    f"  • Run your crew - events appear in the ledger\n"
                     f"  • View at your Audifact dashboard (e.g. /account/credits or explorer)\n"
                     f"  • For more control, pass an explicit client=AudifactClient(...)\n"
                     f"\n",

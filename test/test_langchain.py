@@ -99,10 +99,18 @@ def test_chain_response_public_decision_is_clean_and_short():
     traced = tracer.wrap(_MockChain())
     traced.invoke("What is the liability cap?")
 
-    pub = collector.outcomes[0].get("public_outcome_label") or collector.outcomes[0].get("public_decision_label")
-    assert pub.startswith("Chain Response:")
+    dec_pub = collector.decisions[0].get("public_decision_label") or ""
+    assert dec_pub.startswith("Chain run ·")
+    assert len(dec_pub) <= 90
+    assert collector.decisions[0].get("public_context_json")
+    assert collector.decisions[0]["public_context_json"].get("framework") == "langchain"
+
+    pub = collector.outcomes[0].get("public_outcome_label") or ""
+    assert pub.startswith("Chain result:")
     assert len(pub) <= 90
-    assert "liability" in pub.lower() or "answer" in pub.lower()
+    assert "liability" in pub.lower() or "answer" in pub.lower() or "capped" in pub.lower()
+    assert collector.outcomes[0].get("public_output_json")
+    assert collector.outcomes[0]["public_output_json"].get("result_preview")
 
 
 def test_structured_pydantic_output():
@@ -119,6 +127,8 @@ def test_structured_pydantic_output():
     out = collector.outcomes[0]["output_json"]
     assert out["answer"] == "capped at 12 months"
     assert out["confidence"] == 0.94
+    pub_out = collector.outcomes[0]["public_output_json"]
+    assert pub_out.get("confidence") == 0.94
 
 
 if __name__ == "__main__":

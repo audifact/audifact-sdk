@@ -43,7 +43,7 @@ Usage (agentic workflow with tools):
     traced_agent = tracer.wrap(agent)
     resp = traced_agent.chat("Research the latest on X and summarize with sources.")
 
-See sdk/examples/enterprise/llamaindex_rag_and_agent.py for complete runnable patterns (including mocked end-to-end tracing + printed events).
+See sdk/examples/frameworks/llamaindex_rag_and_agent.py for complete runnable patterns (including mocked end-to-end tracing + printed events).
 """
 import hashlib
 import json

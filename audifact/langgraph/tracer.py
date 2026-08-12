@@ -660,7 +660,7 @@ class AudifactTracer:
                 api_key=api_key,
                 debug=self.debug,
             )
-            # Auto-resolve org from API key (happens in get_or_create_org on first use)
+            # Org is scoped server-side from the API key (client omits organization_id)
             # Auto-create/register agent
             if self.agent_name:
                 c.ensure_agent(self.agent_name)
@@ -677,7 +677,7 @@ class AudifactTracer:
                     f"Agent '{self.agent_name}' and default org will be auto-created/resolved.\n"
                     f"LangGraph runs will now automatically log to Audifact.\n\n"
                     f"Next steps:\n"
-                    f"  • Run your graph — events appear in the ledger\n"
+                    f"  • Run your graph - events appear in the ledger\n"
                     f"  • View at your Audifact dashboard (e.g. /account/credits or explorer)\n"
                     f"  • For more control, pass an explicit client=AudifactClient(...)\n"
                     f"\n",

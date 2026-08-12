@@ -5,7 +5,7 @@ Audifact provides first-class tracing for LangGraph agents with cryptographic au
 ## Quick Start
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.3.1[langgraph]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.0[langgraph]"
 ```
 
 ```python
@@ -90,4 +90,4 @@ if __name__ == "__main__":
     print("Recommendation:", result.get("final_recommendation"))
 ```
 
-See also `examples/enterprise/langgraph_financial_decision_agent.py`.
+See also `examples/frameworks/langgraph_financial_decision_agent.py`.

@@ -11,7 +11,9 @@ Traces:
 
 Key features:
 - wrap() for Runnable chains, AgentExecutor-like agents, Retrievers, legacy .run()/.invoke()
-- include_context=True captures inputs, documents, tool outputs in context_json / output_json
+- include_context=True captures inputs, documents, tool outputs in private context_json / output_json
+- Always sets public_* mirrors for proof/explorer: labels + small public_context_json / public_output_json
+  (previews only - not full private blobs)
 - Graceful: never breaks user code; langchain-core imported lazily in wrap()
 """
 import hashlib
@@ -160,13 +162,13 @@ def _input_preview(inp: Any, max_len: int = 100) -> str:
     return str(norm)[:max_len]
 
 
-_PUBLIC_DECISION_MAX = 90
+_PUBLIC_LABEL_MAX = 90
 _OUTCOME_LABELS = {
-    "chain_response": "Chain Response",
-    "agent_response": "Agent",
-    "retrieved": "Retriever",
-    "error": "Chain Error",
-    "agent_error": "Agent Error",
+    "chain_response": "Chain result",
+    "agent_response": "Agent result",
+    "retrieved": "Retrieval result",
+    "error": "Chain error",
+    "agent_error": "Agent error",
 }
 
 
@@ -197,14 +199,34 @@ def _extract_primary_output_text(output: dict) -> Optional[str]:
     return None
 
 
-def _make_decision_public_decision(inp: Any, prefix: str = "Chain") -> str:
-    preview = _short_summary(_input_preview(inp, 120), _PUBLIC_DECISION_MAX - len(prefix) - 2)
-    return f"{prefix}: {preview}" if preview else f"{prefix} execution"
+def _make_decision_public_label(
+    *,
+    name: str,
+    kind: str,
+    inp: Any,
+) -> str:
+    """
+    Decision-shaped public label (not a raw user question).
+
+    Examples:
+      Chain run · contract-summary-chain
+      Agent run · research-agent · RAG growth
+    """
+    if kind == "agent":
+        head = f"Agent run · {name}"
+    elif kind == "retriever":
+        head = f"Retrieve · {name}"
+    else:
+        head = f"Chain run · {name}"
+    preview = _short_summary(_input_preview(inp, 80), 40)
+    if preview:
+        return _short_summary(f"{head} · {preview}", _PUBLIC_LABEL_MAX)
+    return _short_summary(head, _PUBLIC_LABEL_MAX)
 
 
-def _make_outcome_public_decision(output: Any, outcome_type: str = "chain_response") -> str:
-    label = _OUTCOME_LABELS.get(outcome_type, "Response")
-    budget = _PUBLIC_DECISION_MAX - len(label) - 2  # ": "
+def _make_outcome_public_label(output: Any, outcome_type: str = "chain_response") -> str:
+    label = _OUTCOME_LABELS.get(outcome_type, "Result")
+    budget = _PUBLIC_LABEL_MAX - len(label) - 2  # ": "
 
     if not output:
         return label
@@ -221,24 +243,89 @@ def _make_outcome_public_decision(output: Any, outcome_type: str = "chain_respon
 
         if output.get("tool_calls"):
             n = len(output["tool_calls"])
-            fallback = f"{n} tool step(s)"
-            return _short_summary(f"{label}: {fallback}", _PUBLIC_DECISION_MAX)
+            tools = [
+                t.get("tool_name")
+                for t in output["tool_calls"]
+                if isinstance(t, dict) and t.get("tool_name")
+            ][:3]
+            detail = ", ".join(tools) if tools else f"{n} tool step(s)"
+            return _short_summary(f"{label}: {detail}", _PUBLIC_LABEL_MAX)
 
         docs = output.get("documents") or output.get("retrieved_documents")
         if docs:
             n = len(docs)
-            if n == 1 and isinstance(docs[0], dict):
-                snippet = docs[0].get("page_content") or docs[0].get("content")
-                if snippet:
-                    summary = _short_summary(snippet, budget)
-                    return f"{label}: {summary}" if summary else f"{label}: 1 document"
-            return f"{label}: {n} documents retrieved"[:_PUBLIC_DECISION_MAX]
+            return f"{label}: {n} document(s)"[:_PUBLIC_LABEL_MAX]
 
         if output.get("num_documents") is not None:
             n = output["num_documents"]
-            return f"{label}: {n} documents retrieved"[:_PUBLIC_DECISION_MAX]
+            return f"{label}: {n} document(s)"[:_PUBLIC_LABEL_MAX]
 
     return label
+
+
+def _public_context_json(
+    *,
+    name: str,
+    kind: str,
+    decision_type: str,
+    inp: Any,
+    run_id: str,
+) -> dict:
+    """Safe public structured context for proof pages (not full private context)."""
+    preview = _short_summary(_input_preview(inp, 200), 200)
+    data: dict = {
+        "framework": "langchain",
+        "kind": kind,
+        "target": name,
+        "decision_type": decision_type,
+        "run_id": run_id[:8],
+    }
+    if preview:
+        data["input_preview"] = preview
+    return data
+
+
+def _public_output_json(output: dict, outcome_type: str) -> dict:
+    """Safe public structured output for proof pages (previews / counts only)."""
+    data: dict = {
+        "framework": "langchain",
+        "outcome_type": outcome_type,
+    }
+    if not output:
+        return data
+
+    text = _extract_primary_output_text(output)
+    if text:
+        data["result_preview"] = _short_summary(text, 240)
+
+    if output.get("confidence") is not None:
+        try:
+            data["confidence"] = float(output["confidence"])
+        except (TypeError, ValueError):
+            pass
+
+    sources = output.get("sources")
+    if isinstance(sources, list) and sources:
+        data["sources"] = [_short_summary(s, 80) for s in sources[:5]]
+
+    tool_calls = output.get("tool_calls")
+    if isinstance(tool_calls, list) and tool_calls:
+        data["tool_steps"] = len(tool_calls)
+        names = [
+            t.get("tool_name")
+            for t in tool_calls
+            if isinstance(t, dict) and t.get("tool_name")
+        ]
+        if names:
+            data["tools"] = names[:8]
+
+    docs = output.get("documents") or output.get("retrieved_documents")
+    if isinstance(docs, list) and docs:
+        data["documents"] = len(docs)
+    elif output.get("num_documents") is not None:
+        data["documents"] = output["num_documents"]
+
+    return data
 
 
 def _extract_intermediate_steps(steps: Any) -> List[dict]:
@@ -551,22 +638,41 @@ class _TraceMixin:
         return "chain_execution", "chain_response", "error", "Chain"
 
     def _log_decision(self, client: Any, inp: Any, run_id: str) -> Optional[str]:
-        dec_type, _, _, prefix = self._decision_outcome_types()
+        dec_type, _, _, _prefix = self._decision_outcome_types()
         norm = _normalize_input(inp)
         inp_h = self._tracer._hash(norm)
-        cjson = self._tracer._build_context_json(norm if self._tracer.include_context else None, inp_h)
+        # Private account blob (full when include_context)
+        cjson = self._tracer._build_context_json(
+            norm if self._tracer.include_context else None,
+            inp_h,
+        )
         try:
-            pub = _make_decision_public_decision(norm, prefix)
+            pub_label = _make_decision_public_label(
+                name=self._name,
+                kind=self._kind,
+                inp=inp,
+            )
             dec_val = self._name if dec_type == "agent_execution" else _input_preview(inp, 140)
             meta = _to_jsonable({
                 "run_id": run_id,
                 "target_type": str(type(self._inner)),
                 "target_name": self._name,
             })
+            pub_ctx = _public_context_json(
+                name=self._name,
+                kind=self._kind,
+                decision_type=dec_type,
+                inp=inp,
+                run_id=run_id,
+            )
             dec = client.log_decision(
                 decision_type=dec_type,
                 decision_value=dec_val[:140] if dec_val else self._name,
-                public_decision_label=pub,
+                decision_label=pub_label,
+                public_decision_type=dec_type,
+                public_decision_value=(dec_val[:200] if dec_val else self._name),
+                public_decision_label=pub_label,
+                public_context_json=pub_ctx,
                 context_json=cjson,
                 metadata_json=meta,
             )
@@ -588,12 +694,17 @@ class _TraceMixin:
     ) -> None:
         if not dh:
             return
-        _, out_type, _, prefix = self._decision_outcome_types()
+        _, out_type, _, _prefix = self._decision_outcome_types()
         dur = round((time.time() - start) * 1000)
         output = _extract_output(result, self._tracer.include_context)
         try:
-            pub = _make_outcome_public_decision(output, outcome_type=out_type)
+            pub_label = _make_outcome_public_label(output, outcome_type=out_type)
+            # Private full blob when include_context
             out_json = _to_jsonable(output) if self._tracer.include_context else None
+            pub_out = _public_output_json(
+                output if isinstance(output, dict) else {},
+                out_type,
+            )
             meta = {
                 "run_id": run_id,
                 "duration_ms": dur,
@@ -609,15 +720,18 @@ class _TraceMixin:
                 decision_event_hash=dh,
                 outcome_type=out_type,
                 outcome_value=1.0,
+                outcome_label=pub_label,
+                public_outcome_type=out_type,
+                public_outcome_value=1.0,
+                public_outcome_label=pub_label,
+                public_output_json=pub_out,
                 metadata_json=_to_jsonable(meta),
                 output_json=out_json,
-                public_outcome_label=pub,
             )
             if self._tracer.debug:
                 self._tracer._log(f"[LangChain] {out_type} dh={dh}")
         except Exception as e:
             self._tracer._log(f"[ERROR] outcome failed: {e}")
-
     def _submit_error(self, client: Any, dh: Optional[str], run_id: str, exc: Exception, err_type: Optional[str] = None) -> None:
         if not dh:
             return
@@ -681,7 +795,7 @@ class _AudifactWrappedRunnable(_TraceMixin):
         return results
 
     def run(self, *args: Any, **kwargs: Any) -> Any:
-        """Legacy Chain.run() — maps to invoke with first arg or kwargs input."""
+        """Legacy Chain.run() - maps to invoke with first arg or kwargs input."""
         if args:
             return self.invoke(args[0], **kwargs)
         if "input" in kwargs:

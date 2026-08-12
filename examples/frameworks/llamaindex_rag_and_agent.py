@@ -10,14 +10,14 @@ Demonstrates the initial LlamaIndex tracer support:
 - Sensible public_decision values visible in the explorer
 
 This example uses lightweight duck-typed stand-ins for QueryEngine / Agent so it
-runs without a real LLM or vector DB — but still submits *real* signed events to
+runs without a real LLM or vector DB - but still submits *real* signed events to
 your Audifact ledger when an API key is provided (same pattern as autogen_ag2_structured.py).
 
 Install (SDK; LlamaIndex optional for real engines):
     pip install "audifact-sdk[llamaindex]"
 
-Demo mode (no API key required — events recorded locally, nothing written to ledger):
-    python sdk/examples/enterprise/llamaindex_rag_and_agent.py
+Demo mode (no API key required - events recorded locally, nothing written to ledger):
+    python sdk/examples/frameworks/llamaindex_rag_and_agent.py
 
 Real mode (submits signed events to your Audifact ledger / explorer):
     AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE
@@ -196,7 +196,7 @@ def _build_tracer() -> tuple[AudifactLlamaIndexTracer, Any, bool]:
     include_context = False
 
     if demo:
-        print("DEMO MODE — no events written to the ledger.")
+        print("DEMO MODE - no events written to the ledger.")
         print("Set AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE")
         collector = EventCollector()
         tracer = AudifactLlamaIndexTracer(
@@ -207,7 +207,7 @@ def _build_tracer() -> tuple[AudifactLlamaIndexTracer, Any, bool]:
         )
         return tracer, collector, True
 
-    print("REAL MODE — submitting signed events to Audifact.\n")
+    print("REAL MODE - submitting signed events to Audifact.\n")
     api_key = os.environ["AUDIFACT_API_KEY"].strip()
     base_url = os.getenv("AUDIFACT_BASE_URL", "http://localhost:8000")
 
@@ -240,9 +240,9 @@ def _print_submitted_events(recorder: Any, tracer: AudifactLlamaIndexTracer, dem
             pass
 
     base = _explorer_base()
-    mode_label = "DEMO MODE — no events written" if demo else "REAL MODE — submitted to ledger"
+    mode_label = "DEMO MODE - no events written" if demo else "REAL MODE - submitted to ledger"
 
-    print(f"\n=== Events ({mode_label}) — {len(recorder.decisions)} decisions, {len(recorder.outcomes)} outcomes ===\n")
+    print(f"\n=== Events ({mode_label}) - {len(recorder.decisions)} decisions, {len(recorder.outcomes)} outcomes ===\n")
 
     for i, d in enumerate(recorder.decisions, 1):
         eh = d.get("_event_hash")
@@ -272,9 +272,9 @@ def _print_submitted_events(recorder: Any, tracer: AudifactLlamaIndexTracer, dem
         print()
 
     if demo:
-        print("DEMO MODE — no events written. Re-run with AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE")
+        print("DEMO MODE - no events written. Re-run with AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE")
     else:
-        print("REAL MODE — events submitted. Check your Audifact dashboard / explorer.")
+        print("REAL MODE - events submitted. Check your Audifact dashboard / explorer.")
         print("Look for retrieval + response pairs (RAG) and agent_execution + agent_response (agent).")
 
 
