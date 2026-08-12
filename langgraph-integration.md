@@ -24,7 +24,7 @@ traced_app = tracer.wrap(app)
 result = traced_app.invoke({"query": "..."})
 ```
 
-Hosted API (default for production): `https://api.audifact.io`. For local dev, set `AUDIFACT_BASE_URL=http://localhost:8000`.
+Hosted API (machine traffic): `https://api.audifact.io`. Public proofs live on the site host: `https://audifact.io/e/...`. For local dev, set `AUDIFACT_BASE_URL=http://localhost` (API and site can share the origin).
 
 ## Full Example
 

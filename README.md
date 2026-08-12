@@ -43,12 +43,13 @@ from datetime import datetime, timezone
 from audifact import AudifactClient
 
 API_KEY = "af_YOUR_API_KEY_HERE"
-BASE_URL = "https://api.audifact.io"
+API_BASE = "https://api.audifact.io"   # machine traffic (POST /events, /agents)
+SITE_BASE = "https://audifact.io"      # human links (proof pages /e/...)
 
 keys = AudifactClient.generate_keypair()
 client = AudifactClient(
     private_key_b64=keys["private_key"],
-    base_url=BASE_URL,
+    base_url=API_BASE,
     api_key=API_KEY,
 )
 
@@ -72,7 +73,7 @@ outcome = client.log_outcome(
 
 print("Decision:", decision["event_hash"])
 print("Outcome:", outcome["event_hash"])
-print("Proof:", f"{BASE_URL}/e/{decision['event_hash']}")
+print("Proof:", f"{SITE_BASE}/e/{decision['event_hash']}")
 ```
 
 On first submit, the SDK auto-registers a `default-agent` (logged when `debug=True`). Call `client.ensure_agent("my-bot")` to choose a name upfront.
@@ -82,7 +83,7 @@ On first submit, the SDK auto-registers a `default-agent` (logged when `debug=Tr
 ```python
 client = AudifactClient(
     private_key_b64=keys["private_key"],
-    base_url=BASE_URL,
+    base_url=API_BASE,
     api_key=API_KEY,
 )
 client.ensure_agent("my-agent")  # otherwise default-agent auto-registers
