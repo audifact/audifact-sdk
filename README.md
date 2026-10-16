@@ -205,6 +205,10 @@ Set `AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE` and optionally `AUDIFACT_BASE_URL=ht
 
 Billing note: API-key submissions are billable on hosted Audifact. Dashboard test events are not submitted through this SDK path.
 
+## Related
+
+- [audifact-auditor](https://github.com/audifact/audifact-auditor) — offline verification of published `public_ledger/` snapshots (signatures + OTS). See also [Verify OTS](https://audifact.io/docs/verify-ots).
+
 ## License
 
 MIT - see [LICENSE](LICENSE).
