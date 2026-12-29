@@ -17,7 +17,7 @@ Differences from the stable older tracer (pyautogen 0.5.x classic):
 - Reasoning is explicitly captured alongside the final structured payload
 
 Install (modern stack):
-    pip install "autogen-agentchat>=0.7" "autogen-ext[openai]>=0.7" "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[autogen]"
+    pip install "autogen-agentchat>=0.7" "autogen-ext[openai]>=0.7" "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[autogen]"
 
 Run:
     OPENAI_API_KEY=sk-... AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE

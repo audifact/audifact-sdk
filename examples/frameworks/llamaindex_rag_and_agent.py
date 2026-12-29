@@ -14,7 +14,7 @@ runs without a real LLM or vector DB - but still submits *real* signed events to
 your Audifact ledger when an API key is provided (same pattern as autogen_ag2_structured.py).
 
 Install (SDK; LlamaIndex optional for real engines):
-    pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[llamaindex]"
+    pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[llamaindex]"
 
 Demo mode (no API key required - events recorded locally, nothing written to ledger):
     python sdk/examples/frameworks/llamaindex_rag_and_agent.py

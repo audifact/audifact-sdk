@@ -12,17 +12,17 @@ Official Python SDK for [Audifact](https://github.com/audifact/audifact) - sign 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3"
 ```
 
 The package is not on PyPI. Optional framework extras use the same git URL:
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[langgraph]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[crewai]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[autogen]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[langchain]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[llamaindex]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[langgraph]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[crewai]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[autogen]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[langchain]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[llamaindex]"
 ```
 
 Signing keys are written under `.audifact/` (or `~/.audifact/` when that directory is not in the working directory). Never commit `.audifact/`.
@@ -114,7 +114,7 @@ Authenticate with `X-API-Key`. Core tools: `log_decision`, `log_outcome`, `get_p
 ## LangGraph
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[langgraph]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[langgraph]"
 ```
 
 ```python
@@ -144,7 +144,7 @@ See `examples/frameworks/langgraph_financial_decision_agent.py` and [langgraph-i
 ## CrewAI
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[crewai]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[crewai]"
 ```
 
 ```python
@@ -165,7 +165,7 @@ See `examples/frameworks/crewai_research_crew.py`.
 ## AutoGen
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[autogen]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[autogen]"
 ```
 
 ```python
@@ -187,8 +187,8 @@ Modern AG2 / `autogen-agentchat` style: `from audifact.autogen import AudifactTr
 ## LangChain & LlamaIndex
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[langchain]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[llamaindex]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[langchain]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[llamaindex]"
 ```
 
 Examples under `examples/frameworks/`:

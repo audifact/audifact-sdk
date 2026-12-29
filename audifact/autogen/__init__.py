@@ -15,7 +15,7 @@ def __getattr__(name):
         except ImportError as e:
             raise ImportError(
                 "Audifact AutoGen support requires extra dependencies.\n"
-                "Install with: pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.2[autogen]'"
+                "Install with: pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.3[autogen]'"
             ) from e
     if name == "AudifactTracerAG2":
         try:
@@ -24,6 +24,6 @@ def __getattr__(name):
         except ImportError as e:
             raise ImportError(
                 "Audifact AG2 (modern) support requires extra dependencies.\n"
-                "Install with: pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.2[autogen]' 'autogen-agentchat>=0.7' 'autogen-ext[openai]>=0.7'"
+                "Install with: pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.3[autogen]' 'autogen-agentchat>=0.7' 'autogen-ext[openai]>=0.7'"
             ) from e
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
