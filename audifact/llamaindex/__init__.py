@@ -14,6 +14,6 @@ def __getattr__(name):
         except ImportError as e:
             raise ImportError(
                 "Audifact LlamaIndex support requires extra dependencies.\n"
-                "Install with: pip install 'audifact-sdk[llamaindex]' 'llama-index>=0.10.0'"
+                "Install with: pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.1[llamaindex]'"
             ) from e
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

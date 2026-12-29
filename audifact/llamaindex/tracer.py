@@ -55,7 +55,13 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from audifact.client import AudifactClient, AudifactError
+from audifact.client import (
+    AudifactClient,
+    AudifactError,
+    acquire_client,
+    log_tracer,
+    resolve_base_url,
+)
 
 # --- Reused key management (consistent with other tracers) ---
 
@@ -269,15 +275,8 @@ class AudifactLlamaIndexTracer:
             keys, is_first, keys_path = _load_or_create_signing_key(self.agent_name)
             pk = keys["private_key"]
 
-        base_url = "http://localhost:8000"
-        if self._client_kwargs and self._client_kwargs.get("base_url"):
-            base_url = self._client_kwargs["base_url"]
-        elif os.getenv("AUDIFACT_BASE_URL"):
-            env_bu = os.getenv("AUDIFACT_BASE_URL")
-            if "nginx" not in env_bu.lower():
-                base_url = env_bu
-        if "nginx" in base_url.lower():
-            base_url = "http://localhost:8000"
+        explicit = self._client_kwargs.get("base_url") if self._client_kwargs else None
+        base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
 
         try:
             c = AudifactClient(
@@ -330,15 +329,8 @@ class AudifactLlamaIndexTracer:
         pk = kwargs.get("private_key_b64") or os.getenv("AUDIFACT_PRIVATE_KEY_B64") or os.getenv("PRIVATE_KEY_B64")
         if not pk:
             return None
-        base_url = "http://localhost:8000"
-        if kwargs.get("base_url"):
-            base_url = kwargs["base_url"]
-        elif os.getenv("AUDIFACT_BASE_URL"):
-            env_bu = os.getenv("AUDIFACT_BASE_URL")
-            if "nginx" not in env_bu.lower():
-                base_url = env_bu
-        if "nginx" in base_url.lower():
-            base_url = "http://localhost:8000"
+        explicit = kwargs.get("base_url")
+        base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
         api_key = kwargs.get("api_key") or os.getenv("AUDIFACT_API_KEY") or os.getenv("API_KEY")
         try:
             c = AudifactClient(private_key_b64=pk, base_url=base_url, api_key=api_key, debug=self.debug)
@@ -358,8 +350,7 @@ class AudifactLlamaIndexTracer:
                 return None
 
     def _log(self, msg: str) -> None:
-        if self.debug:
-            print(f"[AudifactLlamaIndex] {msg}", flush=True)
+        log_tracer(self, "[AudifactLlamaIndex]", msg, debug=self.debug)
 
     def _safe(self, fn: Callable, *args: Any, **kwargs: Any) -> None:
         try:
@@ -465,7 +456,9 @@ class _AudifactWrappedQueryEngine:
         return nodes
 
     def query(self, query_str: str, **kwargs: Any) -> Any:
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactLlamaIndex]")
+        if client is None:
+            return self._inner.query(query_str, **kwargs)
         run_id = str(uuid4())
         start = time.time()
 
@@ -546,7 +539,9 @@ class _AudifactWrappedQueryEngine:
 
     async def aquery(self, query_str: str, **kwargs: Any) -> Any:
         # Async version (same logic, await inner)
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactLlamaIndex]")
+        if client is None:
+            return await self._inner.aquery(query_str, **kwargs)
         run_id = str(uuid4())
         start = time.time()
 
@@ -638,7 +633,9 @@ class _AudifactWrappedRetriever:
         return out
 
     def retrieve(self, query_str: str, **kwargs: Any) -> List[Any]:
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactLlamaIndex]")
+        if client is None:
+            return self._inner.retrieve(query_str, **kwargs)
         run_id = str(uuid4())
         start = time.time()
 
@@ -692,7 +689,9 @@ class _AudifactWrappedRetriever:
             raise
 
     async def aretrieve(self, query_str: str, **kwargs: Any) -> List[Any]:
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactLlamaIndex]")
+        if client is None:
+            return await self._inner.aretrieve(query_str, **kwargs)
         run_id = str(uuid4())
         start = time.time()
 
@@ -876,7 +875,9 @@ class _AudifactWrappedAgent:
             pass
 
     def chat(self, message: str, **kwargs: Any) -> Any:
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactLlamaIndex]")
+        if client is None:
+            return self._inner.chat(message, **kwargs)
         run_id = str(uuid4())
         start = time.time()
         dh = self._submit_agent_decision(client, message, run_id)
@@ -891,7 +892,9 @@ class _AudifactWrappedAgent:
     async def achat(self, message: str, **kwargs: Any) -> Any:
         if not hasattr(self._inner, "achat"):
             raise AttributeError(f"{type(self._inner).__name__} has no achat()")
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactLlamaIndex]")
+        if client is None:
+            return await self._inner.achat(message, **kwargs)
         run_id = str(uuid4())
         start = time.time()
         dh = self._submit_agent_decision(client, message, run_id)
@@ -906,7 +909,9 @@ class _AudifactWrappedAgent:
     def run(self, message: str, **kwargs: Any) -> Any:
         """Trace agents that expose run() instead of chat() (FunctionAgent, ReActAgent, etc.)."""
         if hasattr(self._inner, "run") and callable(getattr(self._inner, "run", None)):
-            client = self._tracer._get_client()
+            client = acquire_client(self._tracer, "[AudifactLlamaIndex]")
+            if client is None:
+                return self._inner.run(message, **kwargs)
             run_id = str(uuid4())
             start = time.time()
             dh = self._submit_agent_decision(client, message, run_id)
@@ -921,7 +926,9 @@ class _AudifactWrappedAgent:
 
     async def arun(self, message: str, **kwargs: Any) -> Any:
         if hasattr(self._inner, "arun") and callable(getattr(self._inner, "arun", None)):
-            client = self._tracer._get_client()
+            client = acquire_client(self._tracer, "[AudifactLlamaIndex]")
+            if client is None:
+                return await self._inner.arun(message, **kwargs)
             run_id = str(uuid4())
             start = time.time()
             dh = self._submit_agent_decision(client, message, run_id)

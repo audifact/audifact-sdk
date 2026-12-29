@@ -14,6 +14,6 @@ def __getattr__(name):
         except ImportError as e:
             raise ImportError(
                 "Audifact LangChain support requires extra dependencies.\n"
-                "Install with: pip install 'audifact-sdk[langchain]' 'langchain-core>=0.3.0'"
+                "Install with: pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langchain]'"
             ) from e
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

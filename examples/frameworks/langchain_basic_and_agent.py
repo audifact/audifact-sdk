@@ -18,10 +18,10 @@ Install (from monorepo):
 Demo mode (no API key - nothing written to the ledger):
     python sdk/examples/frameworks/langchain_basic_and_agent.py
 
-Local ledger (nginx stack on :80):
+Local ledger:
     export AUDIFACT_API_KEY=af_...
-    export AUDIFACT_BASE_URL=http://localhost
-    export AUDIFACT_PUBLIC_BASE_URL=http://localhost   # proof/explorer links
+    export AUDIFACT_BASE_URL=http://localhost:8000
+    export AUDIFACT_PUBLIC_BASE_URL=http://localhost:8000   # proof/explorer links
     python sdk/examples/frameworks/langchain_basic_and_agent.py
 
 Production:
@@ -157,7 +157,8 @@ def _is_demo_mode() -> bool:
 
 
 def _api_base() -> str:
-    return os.getenv("AUDIFACT_BASE_URL", "http://localhost").rstrip("/")
+    from audifact.client import DEFAULT_BASE_URL
+    return os.getenv("AUDIFACT_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
 
 
 def _public_base() -> str:

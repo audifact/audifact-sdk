@@ -12,18 +12,20 @@ Official Python SDK for [Audifact](https://github.com/audifact/audifact) - sign 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.0"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1"
 ```
 
-Optional framework extras:
+The package is not on PyPI. Optional framework extras use the same git URL:
 
 ```bash
-pip install "audifact-sdk[langgraph]"
-pip install "audifact-sdk[crewai]"
-pip install "audifact-sdk[autogen]"
-pip install "audifact-sdk[langchain]"
-pip install "audifact-sdk[llamaindex]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langgraph]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[crewai]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[autogen]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langchain]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[llamaindex]"
 ```
+
+Signing keys are written under `.audifact/` (or `~/.audifact/` when that directory is not in the working directory). Never commit `.audifact/`.
 
 Local development checkout:
 
@@ -55,19 +57,22 @@ client = AudifactClient(
 
 ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 decision = client.log_decision(
-    context_json={"rsi": 28, "market_regime": "trend"},
-    public_decision_label="Enter BTC long - RSI oversold",
-    public_context_json={"timeframe": "4h", "rsi": 28},
+    context_json={"order_id": "ORD-88412", "amount_usd": 420, "policy": "30_day_return"},
+    public_decision_label="Approve $420 refund - order #ORD-88412",
+    public_decision_type="refund_approved",
+    public_context_json={"order_id": "ORD-88412", "amount_usd": 420, "policy": "30_day_return"},
     ts=ts,
 )
 outcome = client.log_outcome(
     decision_event_hash=decision["event_hash"],
-    outcome_type="pnl",
-    outcome_value=1.0,
-    public_outcome_label="pnl = +1.0",
-    public_outcome_type="pnl",
-    public_outcome_value=1.0,
-    public_output_json={"result": "win", "pnl": 1.0},
+    outcome_type="refund_settled",
+    outcome_value=420,
+    outcome_label="Refund settled - $420 credited",
+    output_json={"refund_id": "REF-88412", "status": "settled", "amount_usd": 420},
+    public_outcome_label="Refund settled - $420 credited",
+    public_outcome_type="refund_settled",
+    public_outcome_value=420,
+    public_output_json={"refund_id": "REF-88412", "status": "settled", "amount_usd": 420},
     ts=ts,
 )
 
@@ -88,8 +93,9 @@ client = AudifactClient(
 )
 client.ensure_agent("my-agent")  # otherwise default-agent auto-registers
 decision = client.log_decision(
-    context_json={"rsi": 28},
-    public_decision_label="Hold - awaiting confirmation",
+    context_json={"order_id": "ORD-88412", "amount_usd": 420, "policy": "30_day_return"},
+    public_decision_label="Approve $420 refund - order #ORD-88412",
+    public_decision_type="refund_approved",
     ts=ts,
 )
 ```
@@ -103,12 +109,12 @@ Agents can use Audifact via MCP tools on the same API host (no separate service)
 - `GET /mcp/tools` - discover tools and JSON Schema inputs
 - `POST /mcp/call` - invoke a tool with `{"name": "...", "arguments": {...}}`
 
-Authenticate with `X-API-Key`. Core tools: `log_decision`, `log_outcome`, `get_proof`, `register_agent`, `list_my_recent_decisions`.
+Authenticate with `X-API-Key`. Core tools: `log_decision`, `log_outcome`, `get_proof`, `register_agent`, `list_agent_decisions` (alias: `list_my_recent_decisions`), `list_agent_outcomes`.
 
 ## LangGraph
 
 ```bash
-pip install "audifact-sdk[langgraph]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langgraph]"
 ```
 
 ```python
@@ -131,14 +137,14 @@ result = traced_app.invoke({"input": "..."})
 - Signing keypair is auto-generated and persisted per `agent_name`.
 - Advanced: `AudifactTracer(client=AudifactClient(...))` is also supported.
 
-Logged automatically: graph runs, node execution, LLM calls, tool calls, and human interrupts. Privacy by default - only hashes of prompts/outputs are stored unless you pass `log_raw=True`.
+Logged automatically: graph runs, node execution, LLM calls, tool calls, and human interrupts. Privacy by default - only hashes of prompts/outputs are stored unless you pass `include_context=True`.
 
 See `examples/frameworks/langgraph_financial_decision_agent.py` and [langgraph-integration.md](langgraph-integration.md).
 
 ## CrewAI
 
 ```bash
-pip install "audifact-sdk[crewai]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[crewai]"
 ```
 
 ```python
@@ -159,7 +165,7 @@ See `examples/frameworks/crewai_research_crew.py`.
 ## AutoGen
 
 ```bash
-pip install "audifact-sdk[autogen]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[autogen]"
 ```
 
 ```python
@@ -181,8 +187,8 @@ Modern AG2 / `autogen-agentchat` style: `from audifact.autogen import AudifactTr
 ## LangChain & LlamaIndex
 
 ```bash
-pip install "audifact-sdk[langchain]"
-pip install "audifact-sdk[llamaindex]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langchain]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[llamaindex]"
 ```
 
 Examples under `examples/frameworks/`:
@@ -190,7 +196,7 @@ Examples under `examples/frameworks/`:
 - `langchain_basic_and_agent.py` - LCEL chains and tool-using agents
 - `llamaindex_rag_and_agent.py` - RAG and agentic workflows
 
-Set `AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE` and optionally `AUDIFACT_BASE_URL=https://api.audifact.io` (defaults to `http://localhost:8000` for local dev).
+Set `AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE`. Events go to `https://api.audifact.io` by default. For a local server, set `AUDIFACT_BASE_URL=http://localhost:8000`.
 
 ## API surface
 

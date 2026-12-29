@@ -10,7 +10,7 @@ decision/outcome events to Audifact for full auditability.
 - Links decisions to outcomes via event hashes
 - Safe wrapping: uses wrapper classes (no direct mutation of user objects where possible)
 - Graceful: never breaks your AutoGen execution on logging failure
-- Works from host (localhost:8000) with API key auto org resolution
+- Works against the hosted API unless base_url or AUDIFACT_BASE_URL is set
 - Opt-in `include_context=True` to store full inputs (in context_json on decisions)
   and full outputs/results (via output_json on outcomes; small metadata stays in metadata_json). Default=False for privacy.
 """
@@ -23,7 +23,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from uuid import uuid4
 
-from audifact.client import AudifactClient, AudifactError
+from audifact.client import (
+    AudifactClient,
+    AudifactError,
+    acquire_client,
+    log_tracer,
+    resolve_base_url,
+)
 
 
 # --- Auto key management for first-time users (exact match to other integrations) ---
@@ -194,18 +200,8 @@ class AudifactTracer:
             keys, is_first, keys_path = _load_or_create_signing_key(self.agent_name)
             pk = keys["private_key"]
 
-        # Force host-friendly default. Only respect AUDIFACT_BASE_URL if it does not look like internal docker nginx.
-        base_url = "http://localhost:8000"
-        if self._client_kwargs and self._client_kwargs.get("base_url"):
-            base_url = self._client_kwargs["base_url"]
-        elif os.getenv("AUDIFACT_BASE_URL"):
-            env_bu = os.getenv("AUDIFACT_BASE_URL")
-            if "nginx" not in env_bu.lower():
-                base_url = env_bu
-        if "nginx" in base_url.lower():
-            base_url = "http://localhost:8000"
-            if self.debug:
-                self._log("Overrode base_url to http://localhost:8000 (nginx detected, running from host)")
+        explicit = self._client_kwargs.get("base_url") if self._client_kwargs else None
+        base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
 
         try:
             c = AudifactClient(
@@ -262,15 +258,8 @@ class AudifactTracer:
         if not pk:
             return None
 
-        base_url = "http://localhost:8000"
-        if kwargs.get("base_url"):
-            base_url = kwargs["base_url"]
-        elif os.getenv("AUDIFACT_BASE_URL"):
-            env_bu = os.getenv("AUDIFACT_BASE_URL")
-            if "nginx" not in env_bu.lower():
-                base_url = env_bu
-        if "nginx" in base_url.lower():
-            base_url = "http://localhost:8000"
+        explicit = kwargs.get("base_url")
+        base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
         api_key = kwargs.get("api_key") or os.getenv("AUDIFACT_API_KEY") or os.getenv("API_KEY")
 
         try:
@@ -315,8 +304,7 @@ class AudifactTracer:
         return self.client
 
     def _log(self, msg: str) -> None:
-        if self.debug:
-            print(f"[AudifactAutoGen] {msg}", flush=True)
+        log_tracer(self, "[AudifactAutoGen]", msg, debug=self.debug)
 
     def _safe(self, fn: Callable, *args: Any, **kwargs: Any) -> None:
         try:
@@ -410,12 +398,8 @@ class _AudifactWrappedManager:
 
             def make_patched(real_agent, orig_fn, wr, tr):
                 def patched_generate(messages=None, sender=None, **kwargs):
-                    c = None
-                    try:
-                        c = tr._get_client()
-                    except Exception as e:
-                        if tr.debug:
-                            tr._log(f"[ERROR] could not get client for agent patch: {e}")
+                    c = acquire_client(tr, "[AudifactAutoGen]")
+                    if c is None:
                         return orig_fn(messages=messages, sender=sender, **kwargs)
 
                     dh = None
@@ -527,7 +511,9 @@ class _AudifactWrappedManager:
                     if not wrapper._chat_active:
                         wrapper._chat_active = True
                         wrapper._run_id = str(uuid4())
-                        client = wrapper._tracer._get_client()
+                        client = acquire_client(wrapper._tracer, "[AudifactAutoGen]")
+                        if client is None:
+                            return original(self_mgr, messages, sender, config)
                         initial = (messages[-1] if messages else None)
                         # Compute input_hash for group_chat_start (lite mode guarantee, matching agent_execution)
                         hash_target = initial
@@ -622,7 +608,9 @@ class _AudifactWrappedManager:
 
     def initiate_chat(self, *args, **kwargs):
         # For direct calls on the manager (some usage patterns)
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactAutoGen]")
+        if client is None:
+            return self._inner.initiate_chat(*args, **kwargs)
         initial_message = kwargs.get("message") or (args[1] if len(args) > 1 else None)
         # Ensure run_id for direct path
         if getattr(self, "_run_id", None) is None:
@@ -719,7 +707,9 @@ class _AudifactWrappedAgent:
         self._tracer = tracer
 
     def generate_reply(self, *args, **kwargs):
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactAutoGen]")
+        if client is None:
+            return self._inner.generate_reply(*args, **kwargs)
         run_id = str(uuid4())
         start = time.time()
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.1
+
+### Changed
+
+- Default API address is `https://api.audifact.io` for `AudifactClient` and every framework tracer. Override order is the `base_url` argument, then `AUDIFACT_BASE_URL`, then that default. The address lives in one constant, `DEFAULT_BASE_URL`.
+- `AudifactClient` reads `AUDIFACT_BASE_URL`.
+- Removed the tracer check that replaced any base URL containing "nginx" with localhost.
+- LangGraph no longer falls back to the generic `BASE_URL` environment variable.
+- A failed `ensure_agent` no longer drops the LangGraph client.
+- LangChain, LlamaIndex, AG2, and classic AutoGen keep running when no Audifact client is available. One warning is logged and the framework call continues.
+- A failed send logs one warning per tracer instance, including the base URL and the error.
+- The LangGraph first-run message no longer prints the private signing key. It shows the agent id, the public key, and the keys file path.
+- `.audifact/` is gitignored. Do not commit it.
+
 ## 0.5.0
 
 ### Changed (org from API key)

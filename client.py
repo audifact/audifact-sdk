@@ -3,7 +3,8 @@ import json
 import requests
 from nacl.signing import SigningKey
 import base64
-import os
+
+from audifact.client import resolve_base_url
 
 
 class Client:
@@ -79,12 +80,7 @@ class Client:
         initial_equity: float | None = None,
         allow_unregistered: bool = False,
     ):
-        resolved_base_url = base_url or os.getenv(
-            "AUDIFACT_BASE_URL",
-            "http://localhost:8000"
-        )
-
-        self.base_url = resolved_base_url.rstrip("/")
+        self.base_url = resolve_base_url(base_url)
         self.initial_equity = initial_equity
         self.allow_unregistered = allow_unregistered
 

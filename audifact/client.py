@@ -1,13 +1,97 @@
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 import base64
 import json
+import os
 import time
 from typing import Any, Dict, Optional
 
 import requests
 from nacl.signing import SigningKey
 from requests.adapters import HTTPAdapter
+
+# Hosted ingest. Callers override with base_url, then AUDIFACT_BASE_URL.
+DEFAULT_BASE_URL = "https://api.audifact.io"
+
+
+def resolve_base_url(base_url: str | None = None) -> str:
+    """base_url argument, then AUDIFACT_BASE_URL, then DEFAULT_BASE_URL."""
+    explicit = (base_url or "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    env = (os.getenv("AUDIFACT_BASE_URL") or "").strip()
+    if env:
+        return env.rstrip("/")
+    return DEFAULT_BASE_URL
+
+
+def tracer_base_url(tracer: object) -> str:
+    client = getattr(tracer, "client", None)
+    url = getattr(client, "base_url", None)
+    if url:
+        return str(url).rstrip("/")
+    kwargs = getattr(tracer, "_client_kwargs", None) or {}
+    explicit = kwargs.get("base_url") if isinstance(kwargs, dict) else None
+    return resolve_base_url(explicit if isinstance(explicit, str) else None)
+
+
+def warn_once(owner: object, key: str, message: str) -> None:
+    seen = getattr(owner, "_audifact_warned", None)
+    if not isinstance(seen, set):
+        seen = set()
+        try:
+            setattr(owner, "_audifact_warned", seen)
+        except Exception:
+            print(message, flush=True)
+            return
+    if key in seen:
+        return
+    seen.add(key)
+    print(message, flush=True)
+
+
+def _is_send_failure(msg: str) -> bool:
+    text = msg.lower()
+    if "fail" not in text and "[error]" not in text:
+        return False
+    skip = (
+        "client setup",
+        "resilient client",
+        "could not build",
+        "could not get client",
+        "could not obtain client",
+        "non-fatal",
+        "ensure_agent",
+    )
+    return not any(part in text for part in skip)
+
+
+def log_tracer(owner: object, prefix: str, msg: str, *, debug: bool) -> None:
+    if debug:
+        print(f"{prefix} {msg}", flush=True)
+    if _is_send_failure(msg):
+        warn_once(
+            owner,
+            "send",
+            f"{prefix} WARNING: send failed (base_url={tracer_base_url(owner)}): {msg}",
+        )
+
+
+def warn_missing_client(owner: object, prefix: str, error: BaseException) -> None:
+    warn_once(
+        owner,
+        "missing-client",
+        f"{prefix} WARNING: tracing skipped, no Audifact client: {error}",
+    )
+
+
+def acquire_client(tracer: object, prefix: str):
+    """Return the tracer client, or None after one warning. Never raises."""
+    try:
+        return tracer._get_client()
+    except Exception as exc:
+        warn_missing_client(tracer, prefix, exc)
+        return None
 
 
 def _stable_json(obj):
@@ -54,13 +138,13 @@ class AudifactClient:
     def __init__(
         self,
         private_key_b64: str,
-        base_url: str = "http://localhost:8000",
+        base_url: str | None = None,
         timeout: float = 10.0,
         debug: bool = True,
         api_key: str | None = None,
         default_organization_id: str | None = None,
     ):
-        self.base_url = base_url.rstrip("/")
+        self.base_url = resolve_base_url(base_url)
         self.timeout = timeout
         self.debug = debug
         self.default_organization_id = default_organization_id

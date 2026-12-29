@@ -10,7 +10,7 @@ decision/outcome events to Audifact for full auditability.
 - Links decisions to outcomes via event hashes
 - Safe wrapping: uses wrapper classes only (no setattr on Pydantic Task/Agent)
 - Graceful: never breaks your Crew execution on logging failure
-- Works from host (localhost:8000) with API key auto org resolution
+- Works against the hosted API unless base_url or AUDIFACT_BASE_URL is set
 - Opt-in `include_context=True` to store full inputs (in context_json on decisions)
   and full outputs/results (via output_json on outcomes; small metadata stays in metadata_json). Default=False for privacy.
 """
@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from uuid import uuid4
 
-from audifact.client import AudifactClient, AudifactError
+from audifact.client import AudifactClient, log_tracer, resolve_base_url, warn_missing_client, AudifactError
 
 
 # --- Auto key management for first-time users (exact match to LangGraph) ---
@@ -126,7 +126,7 @@ class AudifactTracer:
     - Non-breaking: all logging is best-effort
     - Safe: pure wrapper classes only (no setattr whatsoever on Pydantic Task or Agent)
     - Organization scoped from API key server-side (no client organization_id)
-    - Works from host or docker (defaults to http://localhost:8000)
+    - Works against the hosted API unless base_url or AUDIFACT_BASE_URL is set
     - Opt-in `include_context=True` to store full inputs (in context_json on decisions)
       and full outputs/results (via output_json on outcomes; small metadata stays in metadata_json). Default=False for privacy.
 
@@ -181,7 +181,7 @@ class AudifactTracer:
     def _setup_client_with_api_key(self) -> None:
         """Primary path for new users: api_key provided (from signup).
         Auto-generate signing keypair if needed, create client, auto-resolve org/agent.
-        Works with default localhost:8000 from host.
+        Works against the hosted API unless base_url or AUDIFACT_BASE_URL is set.
         """
         api_key = (
             self._client_kwargs.get("api_key")
@@ -208,20 +208,8 @@ class AudifactTracer:
             keys, is_first, keys_path = _load_or_create_signing_key(self.agent_name)
             pk = keys["private_key"]
 
-        # Force host-friendly default. Only respect AUDIFACT_BASE_URL if it doesn't look like internal docker nginx.
-        # This ensures "just api_key" works when running python scripts from host.
-        base_url = "http://localhost:8000"
-        if self._client_kwargs and self._client_kwargs.get("base_url"):
-            base_url = self._client_kwargs["base_url"]
-        elif os.getenv("AUDIFACT_BASE_URL"):
-            env_bu = os.getenv("AUDIFACT_BASE_URL")
-            if "nginx" not in env_bu.lower():
-                base_url = env_bu
-        # If still looks like nginx (polluted env), force localhost for host execution
-        if "nginx" in base_url.lower():
-            base_url = "http://localhost:8000"
-            if self.debug:
-                self._log("Overrode base_url to http://localhost:8000 (nginx detected, running from host)")
+        explicit = self._client_kwargs.get("base_url") if self._client_kwargs else None
+        base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
 
         try:
             c = AudifactClient(
@@ -286,15 +274,8 @@ class AudifactTracer:
         if not pk:
             return None
 
-        base_url = "http://localhost:8000"
-        if kwargs.get("base_url"):
-            base_url = kwargs["base_url"]
-        elif os.getenv("AUDIFACT_BASE_URL"):
-            env_bu = os.getenv("AUDIFACT_BASE_URL")
-            if "nginx" not in env_bu.lower():
-                base_url = env_bu
-        if "nginx" in base_url.lower():
-            base_url = "http://localhost:8000"
+        explicit = kwargs.get("base_url")
+        base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
         api_key = kwargs.get("api_key") or os.getenv("AUDIFACT_API_KEY") or os.getenv("API_KEY")
 
         try:
@@ -342,8 +323,7 @@ class AudifactTracer:
         return self.client
 
     def _log(self, msg: str) -> None:
-        if self.debug:
-            print(f"[AudifactCrewAI] {msg}", flush=True)
+        log_tracer(self, "[AudifactCrewAI]", msg, debug=self.debug)
 
     def _safe(self, fn, *args, **kwargs) -> None:
         try:
@@ -438,7 +418,7 @@ class AudifactTracer:
             try:
                 client = tracer._get_client()
             except Exception as e:
-                tracer._log(f"could not obtain client (tracing disabled for this run): {e}")
+                warn_missing_client(tracer, "[AudifactCrewAI]", e)
 
             if client is None:
                 # Run completely untraced (non-breaking)

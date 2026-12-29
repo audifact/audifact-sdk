@@ -8,6 +8,9 @@ build/
 #one agent framework in use-cases uses this
 .cache/
 
+# Local signing keys. Never commit this directory.
+.audifact/
+
 # Vim swap files
 *.swp
 *.swo

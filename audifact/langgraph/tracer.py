@@ -95,7 +95,7 @@ def _looks_like_runnable_or_graph(obj: Any) -> bool:
         or hasattr(obj, "add_edge")
     )
 
-from audifact.client import AudifactClient, AudifactError
+from audifact.client import AudifactClient, AudifactError, log_tracer, resolve_base_url
 
 
 def _stable_json(obj: Any) -> str:
@@ -131,8 +131,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
         self._start_times: Dict[str, float] = {}
 
     def _log(self, msg: str) -> None:
-        if self.tracer.debug:
-            print(f"[AudifactTracer] {msg}", flush=True)
+        log_tracer(self.tracer, "[AudifactTracer]", msg, debug=self.tracer.debug)
 
     def _safe(self, fn, *args, **kwargs) -> None:
         try:
@@ -604,6 +603,9 @@ class AudifactTracer:
         self.log_raw = log_raw
         self.debug = debug
         self.agent_name = agent_name
+        # log_raw is the old name and is not read elsewhere. include_context is the switch.
+        if log_raw:
+            include_context = True
         self.include_context = include_context
 
         if client is not None:
@@ -646,12 +648,8 @@ class AudifactTracer:
             keys, is_first, keys_path = _load_or_create_signing_key(self.agent_name)
             pk = keys["private_key"]
 
-        base_url = (
-            self._client_kwargs.get("base_url")
-            or os.getenv("AUDIFACT_BASE_URL")
-            or os.getenv("BASE_URL")
-            or "http://localhost:8000"
-        )
+        explicit = self._client_kwargs.get("base_url") if self._client_kwargs else None
+        base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
 
         try:
             c = AudifactClient(
@@ -660,34 +658,40 @@ class AudifactTracer:
                 api_key=api_key,
                 debug=self.debug,
             )
-            # Org is scoped server-side from the API key (client omits organization_id)
-            # Auto-create/register agent
-            if self.agent_name:
-                c.ensure_agent(self.agent_name)
-
-            self.client = c
-
-            if is_first:
-                print(
-                    f"\n"
-                    f"🎉 Welcome to Audifact LangGraph tracing!\n\n"
-                    f"API key accepted. Generated a signing keypair for event authenticity.\n"
-                    f"Keys saved to: {keys_path}\n\n"
-                    f"PRIVATE (signing) KEY (keep safe or set AUDIFACT_PRIVATE_KEY_B64):\n{pk}\n\n"
-                    f"Agent '{self.agent_name}' and default org will be auto-created/resolved.\n"
-                    f"LangGraph runs will now automatically log to Audifact.\n\n"
-                    f"Next steps:\n"
-                    f"  • Run your graph - events appear in the ledger\n"
-                    f"  • View at your Audifact dashboard (e.g. /account/credits or explorer)\n"
-                    f"  • For more control, pass an explicit client=AudifactClient(...)\n"
-                    f"\n",
-                    flush=True,
-                )
         except Exception as e:
             if self.debug:
                 print(f"[AudifactTracer] client setup failed: {e}")
-            # Will raise clear error on first use
             self.client = None
+            return
+
+        # Org is scoped server-side from the API key (client omits organization_id).
+        # A failed ensure_agent must not drop the client.
+        agent_id = None
+        if self.agent_name:
+            try:
+                agent_id = c.ensure_agent(self.agent_name)
+            except Exception as e:
+                if self.debug:
+                    print(f"[AudifactTracer] ensure_agent non-fatal: {e}", flush=True)
+
+        self.client = c
+
+        if is_first:
+            public_key = keys.get("public_key") or c.public_key
+            print(
+                f"\n"
+                f"Welcome to Audifact LangGraph tracing.\n\n"
+                f"API key accepted. Signing keys saved to: {keys_path}\n"
+                f"Agent id: {agent_id or 'not registered yet'}\n"
+                f"Public key: {public_key}\n\n"
+                f"Agent '{self.agent_name}' will log LangGraph runs to Audifact.\n\n"
+                f"Next steps:\n"
+                f"  • Run your graph - events appear in the ledger\n"
+                f"  • View at your Audifact dashboard (e.g. /account/credits or explorer)\n"
+                f"  • For more control, pass an explicit client=AudifactClient(...)\n"
+                f"\n",
+                flush=True,
+            )
 
     def _maybe_build_client(self, **kwargs) -> Optional[AudifactClient]:
         """Only for explicit private key paths (advanced)."""
@@ -699,12 +703,8 @@ class AudifactTracer:
         if not pk:
             return None
 
-        base_url = (
-            kwargs.get("base_url")
-            or os.getenv("AUDIFACT_BASE_URL")
-            or os.getenv("BASE_URL")
-            or "http://localhost:8000"
-        )
+        explicit = kwargs.get("base_url")
+        base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
         api_key = kwargs.get("api_key") or os.getenv("AUDIFACT_API_KEY") or os.getenv("API_KEY")
 
         try:
@@ -715,7 +715,11 @@ class AudifactTracer:
                 debug=self.debug,
             )
             if self.agent_name:
-                c.ensure_agent(self.agent_name)
+                try:
+                    c.ensure_agent(self.agent_name)
+                except Exception as e:
+                    if self.debug:
+                        print(f"[AudifactTracer] ensure_agent non-fatal: {e}", flush=True)
             return c
         except Exception as e:
             if self.debug:
@@ -744,7 +748,7 @@ class AudifactTracer:
         if not LANGCHAIN_AVAILABLE:
             raise ImportError(
                 "LangGraph/LangChain not installed. "
-                "pip install 'audifact-sdk[langgraph]'"
+                "pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langgraph]'"
             )
 
         # Support wrapping before compile

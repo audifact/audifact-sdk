@@ -74,7 +74,7 @@ crew = Crew(
 # (data must be non-sensitive).
 tracer = AudifactTracer(
     api_key="af_YOUR_API_KEY_HERE",
-    # base_url="http://localhost:8000",  # default works from host
+    # Default is https://api.audifact.io. For local: base_url="http://localhost:8000"
     debug=True,
     agent_name="auditable-research-crew",
     #include_context=True,  # opt-in for richer (full) input/output data

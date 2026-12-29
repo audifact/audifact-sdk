@@ -26,7 +26,12 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from audifact.client import AudifactClient
+from audifact.client import (
+    AudifactClient,
+    acquire_client,
+    log_tracer,
+    resolve_base_url,
+)
 
 # --- Shared helpers (consistent with LlamaIndex / AG2 tracers) ---
 
@@ -517,15 +522,8 @@ class AudifactLangChainTracer:
             keys, is_first, keys_path = _load_or_create_signing_key(self.agent_name)
             pk = keys["private_key"]
 
-        base_url = "http://localhost:8000"
-        if self._client_kwargs and self._client_kwargs.get("base_url"):
-            base_url = self._client_kwargs["base_url"]
-        elif os.getenv("AUDIFACT_BASE_URL"):
-            env_bu = os.getenv("AUDIFACT_BASE_URL")
-            if "nginx" not in env_bu.lower():
-                base_url = env_bu
-        if "nginx" in base_url.lower():
-            base_url = "http://localhost:8000"
+        explicit = self._client_kwargs.get("base_url") if self._client_kwargs else None
+        base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
 
         try:
             c = AudifactClient(
@@ -577,9 +575,8 @@ class AudifactLangChainTracer:
         pk = kwargs.get("private_key_b64") or os.getenv("AUDIFACT_PRIVATE_KEY_B64") or os.getenv("PRIVATE_KEY_B64")
         if not pk:
             return None
-        base_url = kwargs.get("base_url") or os.getenv("AUDIFACT_BASE_URL") or "http://localhost:8000"
-        if "nginx" in str(base_url).lower():
-            base_url = "http://localhost:8000"
+        explicit = kwargs.get("base_url")
+        base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
         api_key = kwargs.get("api_key") or os.getenv("AUDIFACT_API_KEY") or os.getenv("API_KEY")
         try:
             c = AudifactClient(private_key_b64=pk, base_url=base_url, api_key=api_key, debug=self.debug)
@@ -593,8 +590,7 @@ class AudifactLangChainTracer:
             return None
 
     def _log(self, msg: str) -> None:
-        if self.debug:
-            print(f"[AudifactLangChain] {msg}", flush=True)
+        log_tracer(self, "[AudifactLangChain]", msg, debug=self.debug)
 
     def _build_context_json(self, raw_input: Any, inp_hash: Optional[str] = None) -> dict:
         if self.include_context and raw_input is not None:
@@ -754,7 +750,11 @@ class _AudifactWrappedRunnable(_TraceMixin):
         super().__init__(inner, tracer, kind=kind)
 
     def invoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactLangChain]")
+        if client is None:
+            if config is not None:
+                return self._inner.invoke(input, config, **kwargs)
+            return self._inner.invoke(input, **kwargs)
         run_id = str(uuid4())
         start = time.time()
         dh = self._log_decision(client, input, run_id)
@@ -770,7 +770,11 @@ class _AudifactWrappedRunnable(_TraceMixin):
             raise
 
     async def ainvoke(self, input: Any, config: Any = None, **kwargs: Any) -> Any:
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactLangChain]")
+        if client is None:
+            if config is not None:
+                return await self._inner.ainvoke(input, config, **kwargs)
+            return await self._inner.ainvoke(input, **kwargs)
         run_id = str(uuid4())
         start = time.time()
         dh = self._log_decision(client, input, run_id)
@@ -824,7 +828,9 @@ class _AudifactWrappedRetriever(_TraceMixin):
         return self._retrieve(input, **kwargs)
 
     async def ainvoke(self, input: Any, **kwargs: Any) -> Any:
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactLangChain]")
+        if client is None:
+            return await self._inner.ainvoke(input, **kwargs)
         run_id = str(uuid4())
         start = time.time()
         dh = self._log_decision(client, input, run_id)
@@ -837,7 +843,11 @@ class _AudifactWrappedRetriever(_TraceMixin):
             raise
 
     def _retrieve(self, query: Any, **kwargs: Any) -> Any:
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactLangChain]")
+        if client is None:
+            if hasattr(self._inner, "invoke"):
+                return self._inner.invoke(query, **kwargs)
+            return self._inner.get_relevant_documents(query, **kwargs)
         run_id = str(uuid4())
         start = time.time()
         dh = self._log_decision(client, query, run_id)

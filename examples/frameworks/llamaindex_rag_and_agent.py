@@ -14,7 +14,7 @@ runs without a real LLM or vector DB - but still submits *real* signed events to
 your Audifact ledger when an API key is provided (same pattern as autogen_ag2_structured.py).
 
 Install (SDK; LlamaIndex optional for real engines):
-    pip install "audifact-sdk[llamaindex]"
+    pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[llamaindex]"
 
 Demo mode (no API key required - events recorded locally, nothing written to ledger):
     python sdk/examples/frameworks/llamaindex_rag_and_agent.py
@@ -23,7 +23,7 @@ Real mode (submits signed events to your Audifact ledger / explorer):
     AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE
 
 Optional:
-    AUDIFACT_BASE_URL=https://api.audifact.io   # or http://localhost:8000 for local dev
+    AUDIFACT_BASE_URL=http://localhost:8000   # optional; default is https://api.audifact.io
 
 Real LlamaIndex usage (swap mocks for your stack):
     documents = SimpleDirectoryReader(...).load_data()
@@ -40,6 +40,7 @@ from typing import Any, List, Optional
 
 from pydantic import BaseModel, Field
 
+from audifact.client import DEFAULT_BASE_URL
 from audifact.llamaindex import AudifactLlamaIndexTracer
 
 
@@ -209,7 +210,7 @@ def _build_tracer() -> tuple[AudifactLlamaIndexTracer, Any, bool]:
 
     print("REAL MODE - submitting signed events to Audifact.\n")
     api_key = os.environ["AUDIFACT_API_KEY"].strip()
-    base_url = os.getenv("AUDIFACT_BASE_URL", "http://localhost:8000")
+    base_url = os.getenv("AUDIFACT_BASE_URL", DEFAULT_BASE_URL)
 
     tracer = AudifactLlamaIndexTracer(
         api_key=api_key,
@@ -224,7 +225,7 @@ def _build_tracer() -> tuple[AudifactLlamaIndexTracer, Any, bool]:
 
 
 def _explorer_base() -> str:
-    return os.getenv("AUDIFACT_BASE_URL", "http://localhost:8000").rstrip("/")
+    return os.getenv("AUDIFACT_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
 
 
 def _print_submitted_events(recorder: Any, tracer: AudifactLlamaIndexTracer, demo: bool) -> None:

@@ -54,7 +54,13 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from audifact.client import AudifactClient, AudifactError
+from audifact.client import (
+    AudifactClient,
+    AudifactError,
+    acquire_client,
+    log_tracer,
+    resolve_base_url,
+)
 
 # --- Reused key management (same as other tracers for consistency) ---
 
@@ -293,15 +299,8 @@ class AudifactTracerAG2:
             keys, is_first, keys_path = _load_or_create_signing_key(self.agent_name)
             pk = keys["private_key"]
 
-        base_url = "http://localhost:8000"
-        if self._client_kwargs and self._client_kwargs.get("base_url"):
-            base_url = self._client_kwargs["base_url"]
-        elif os.getenv("AUDIFACT_BASE_URL"):
-            env_bu = os.getenv("AUDIFACT_BASE_URL")
-            if "nginx" not in env_bu.lower():
-                base_url = env_bu
-        if "nginx" in base_url.lower():
-            base_url = "http://localhost:8000"
+        explicit = self._client_kwargs.get("base_url") if self._client_kwargs else None
+        base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
 
         try:
             c = AudifactClient(
@@ -355,15 +354,8 @@ class AudifactTracerAG2:
         pk = kwargs.get("private_key_b64") or os.getenv("AUDIFACT_PRIVATE_KEY_B64") or os.getenv("PRIVATE_KEY_B64")
         if not pk:
             return None
-        base_url = "http://localhost:8000"
-        if kwargs.get("base_url"):
-            base_url = kwargs["base_url"]
-        elif os.getenv("AUDIFACT_BASE_URL"):
-            env_bu = os.getenv("AUDIFACT_BASE_URL")
-            if "nginx" not in env_bu.lower():
-                base_url = env_bu
-        if "nginx" in base_url.lower():
-            base_url = "http://localhost:8000"
+        explicit = kwargs.get("base_url")
+        base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
         api_key = kwargs.get("api_key") or os.getenv("AUDIFACT_API_KEY") or os.getenv("API_KEY")
         try:
             c = AudifactClient(private_key_b64=pk, base_url=base_url, api_key=api_key, debug=self.debug)
@@ -383,8 +375,7 @@ class AudifactTracerAG2:
                 return None
 
     def _log(self, msg: str) -> None:
-        if self.debug:
-            print(f"[AudifactAG2] {msg}", flush=True)
+        log_tracer(self, "[AudifactAG2]", msg, debug=self.debug)
 
     def _safe(self, fn: Callable, *args: Any, **kwargs: Any) -> None:
         try:
@@ -514,9 +505,14 @@ class _AudifactWrappedModernAgent:
         This is the method called by ChatAgentContainer inside RoundRobinGroupChat etc.
         We yield every item (events, chat messages, and the final Response) unchanged.
         """
+        client = acquire_client(self._tracer, "[AudifactAG2]")
+        if client is None:
+            async for item in self._inner.on_messages_stream(messages, cancellation_token):
+                yield item
+            return
+
         from autogen_agentchat.base import Response as ChatAgentResponse
 
-        client = self._tracer._get_client()
         run_id = str(uuid4())
         start = time.time()
 
@@ -702,7 +698,15 @@ class _AudifactWrappedModernAgent:
     ) -> Any:
         """Wrapper for direct run_stream so tracing applies even without a team."""
         # Do the pre-decision using the raw task for context (best effort)
-        client = self._tracer._get_client()
+        client = acquire_client(self._tracer, "[AudifactAG2]")
+        if client is None:
+            async for item in self._inner.run_stream(
+                task=task,
+                cancellation_token=cancellation_token,
+                output_task_messages=output_task_messages,
+            ):
+                yield item
+            return
         run_id = str(uuid4())
         start = time.time()
         try:

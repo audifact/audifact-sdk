@@ -5,7 +5,7 @@ Audifact provides first-class tracing for LangGraph agents with cryptographic au
 ## Quick Start
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.0[langgraph]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langgraph]"
 ```
 
 ```python
@@ -24,7 +24,7 @@ traced_app = tracer.wrap(app)
 result = traced_app.invoke({"query": "..."})
 ```
 
-Hosted API (machine traffic): `https://api.audifact.io`. Public proofs live on the site host: `https://audifact.io/e/...`. For local dev, set `AUDIFACT_BASE_URL=http://localhost` (API and site can share the origin).
+Hosted API (machine traffic): `https://api.audifact.io` (the SDK default). Public proofs live on the site host: `https://audifact.io/e/...`. For local dev, set `AUDIFACT_BASE_URL=http://localhost:8000`.
 
 ## Full Example
 
