@@ -24,6 +24,6 @@ def __getattr__(name):
         except ImportError as e:
             raise ImportError(
                 "Audifact LangGraph support requires extra dependencies.\n"
-                "Install with: pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langgraph]'"
+                "Install with: pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.2[langgraph]'"
             ) from e
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

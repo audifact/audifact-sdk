@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "audifact-sdk"
-version = "0.5.1"
+version = "0.5.2"
 description = "Official Python SDK for Audifact signed event ingestion"
 readme = "README.md"
 license = { text = "MIT" }

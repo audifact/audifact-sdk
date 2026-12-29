@@ -1,6 +1,6 @@
 # audifact-sdk
 
-Official Python SDK for [Audifact](https://github.com/audifact/audifact) - sign and submit decision + outcome events to a cryptographically auditable ledger.
+Official Python SDK for [Audifact](https://github.com/audifact/audifact) - sign and submit decision and outcome events.
 
 ## Requirements
 
@@ -12,17 +12,17 @@ Official Python SDK for [Audifact](https://github.com/audifact/audifact) - sign 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2"
 ```
 
 The package is not on PyPI. Optional framework extras use the same git URL:
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langgraph]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[crewai]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[autogen]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langchain]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[llamaindex]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[langgraph]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[crewai]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[autogen]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[langchain]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[llamaindex]"
 ```
 
 Signing keys are written under `.audifact/` (or `~/.audifact/` when that directory is not in the working directory). Never commit `.audifact/`.
@@ -114,7 +114,7 @@ Authenticate with `X-API-Key`. Core tools: `log_decision`, `log_outcome`, `get_p
 ## LangGraph
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langgraph]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[langgraph]"
 ```
 
 ```python
@@ -144,7 +144,7 @@ See `examples/frameworks/langgraph_financial_decision_agent.py` and [langgraph-i
 ## CrewAI
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[crewai]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[crewai]"
 ```
 
 ```python
@@ -165,7 +165,7 @@ See `examples/frameworks/crewai_research_crew.py`.
 ## AutoGen
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[autogen]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[autogen]"
 ```
 
 ```python
@@ -187,8 +187,8 @@ Modern AG2 / `autogen-agentchat` style: `from audifact.autogen import AudifactTr
 ## LangChain & LlamaIndex
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langchain]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.1[llamaindex]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[langchain]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.2[llamaindex]"
 ```
 
 Examples under `examples/frameworks/`:
@@ -207,13 +207,18 @@ Set `AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE`. Events go to `https://api.audifact.
 - `log_decision(...)` / `log_outcome(...)` - auto-register agent on first use; omit `organization_id` when using `api_key`
 - `submit_decision(...)` / `submit_outcome(...)` - deprecated aliases for `log_*`
 - `submit_event(payload)` - low-level signed `POST /events`
+- `canonical_json(obj)` - sorted keys, compact separators, UTF-8 bytes. This is the serializer `AudifactClient` signs.
+- `verify_signed_body(body, signature_b64, public_key, signed_body_hash=None, signature_hash=None)` - signature over the body, plus SHA-256 of the body and SHA-256 of the decoded signature when those hashes are given. A bad match returns a result.
+- `get_signed_body(event_hash)` - `GET /events/{event_hash}/signed-body`. Returns the body bytes and the four headers.
+- `AudifactClient(..., keep_signed_bodies=True, signed_body_path=None)` - optional local sqlite copy of each sent body. Off by default. A local write failure is logged and does not fail the send.
+- `compare_signed_bodies(store, client)` - compare each local row with the server copy. Reports match, mismatch and the field, missing on server, or an unreadable local row.
 - `get_or_create_org()` - optional; resolve org uuid via API key context (explorer links / tooling only)
 
 Billing note: API-key submissions are billable on hosted Audifact. Dashboard test events are not submitted through this SDK path.
 
 ## Related
 
-- [audifact-auditor](https://github.com/audifact/audifact-auditor) — offline verification of published `public_ledger/` snapshots (signatures + OTS). See also [Verify OTS](https://audifact.io/docs/verify-ots).
+- [audifact-auditor](https://github.com/audifact/audifact-auditor) - offline verification of published `public_ledger/` snapshots (signatures and OTS). `verify-event` checks one event. See also [Verify OTS](https://audifact.io/docs/verify-ots).
 
 ## License
 

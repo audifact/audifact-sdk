@@ -1,15 +1,24 @@
-__version__ = "0.5.1"
+__version__ = "0.5.2"
 
 import base64
-import json
+import logging
 import os
 import threading
 import time
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 import requests
 from nacl.signing import SigningKey
 from requests.adapters import HTTPAdapter
+
+from audifact.canonical import canonical_json
+from audifact.local_bodies import SignedBodyStore, default_signed_body_path
+from audifact.signed_body import (
+    SignedBodyDownload,
+    body_digest,
+    signature_digest,
+)
 
 # Hosted ingest. Callers override with base_url, then AUDIFACT_BASE_URL.
 DEFAULT_BASE_URL = "https://api.audifact.io"
@@ -17,6 +26,7 @@ DEFAULT_BASE_URL = "https://api.audifact.io"
 DEFAULT_SITE_URL = "https://audifact.io"
 
 _warn_lock = threading.Lock()
+_logger = logging.getLogger("audifact.client")
 
 
 def resolve_base_url(base_url: str | None = None) -> str:
@@ -89,13 +99,14 @@ def acquire_client(tracer: object, prefix: str):
         return None
 
 
-def _stable_json(obj):
-    return json.dumps(
-        obj,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    )
+def _stable_json(obj) -> str:
+    return canonical_json(obj).decode("utf-8")
+
+
+def _returned_or_computed(returned, computed: str | None) -> str | None:
+    if isinstance(returned, str) and returned.strip():
+        return returned.strip().lower()
+    return computed
 
 
 class AudifactError(Exception):
@@ -138,11 +149,16 @@ class AudifactClient:
         debug: bool = True,
         api_key: str | None = None,
         default_organization_id: str | None = None,
+        keep_signed_bodies: bool = False,
+        signed_body_path: str | Path | None = None,
     ):
         self.base_url = resolve_base_url(base_url)
         self.timeout = timeout
         self.debug = debug
         self.default_organization_id = default_organization_id
+        self.keep_signed_bodies = bool(keep_signed_bodies)
+        self.signed_body_path = signed_body_path
+        self._signed_body_store: SignedBodyStore | None = None
 
         self.signing_key = SigningKey(base64.b64decode(private_key_b64))
         self.public_key = base64.b64encode(
@@ -195,11 +211,7 @@ class AudifactClient:
         }
 
     def _serialize(self, payload: dict) -> bytes:
-        return json.dumps(
-            payload,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode()
+        return canonical_json(payload)
 
     def _sign(self, body: bytes) -> str:
         return base64.b64encode(
@@ -210,10 +222,11 @@ class AudifactClient:
         url = f"{self.base_url}{path}"
 
         body = self._serialize(payload)
+        signature = self._sign(body)
 
         headers = {
             "Content-Type": "application/json",
-            "X-Signature": self._sign(body),
+            "X-Signature": signature,
         }
 
         self._log(f"POST {path}")
@@ -234,6 +247,7 @@ class AudifactClient:
             )
 
         if resp.ok:
+            self._keep_local_copy(body, signature, data)
             return data
 
         detail = data.get("detail", {})
@@ -248,6 +262,79 @@ class AudifactClient:
         self._log(f"ERROR {code}: {message}")
 
         raise AudifactError(code, message, resp.status_code)
+
+    def get_signed_body(self, event_hash: str) -> SignedBodyDownload:
+        """GET /events/{event_hash}/signed-body. Returns the body and four headers."""
+        url = f"{self.base_url}/events/{event_hash}/signed-body"
+        self._log(f"GET /events/{event_hash}/signed-body")
+        resp = self.session.get(url, timeout=self.timeout)
+        if not resp.ok:
+            self._raise_http(resp)
+        return SignedBodyDownload(
+            body=resp.content,
+            signature=resp.headers.get("X-Signature") or "",
+            signed_body_hash=resp.headers.get("X-Signed-Body-Hash") or "",
+            signature_hash=resp.headers.get("X-Signature-Hash") or "",
+            agent_public_key=resp.headers.get("X-Agent-Public-Key") or "",
+        )
+
+    def _raise_http(self, resp) -> None:
+        try:
+            data = resp.json()
+        except Exception:
+            raise AudifactError(
+                code="INVALID_RESPONSE",
+                message=resp.text,
+                status_code=resp.status_code,
+            )
+        detail = data.get("detail", {}) if isinstance(data, dict) else {}
+        if isinstance(detail, dict):
+            code = detail.get("code", "UNKNOWN_ERROR")
+            message = detail.get("message", str(detail))
+        else:
+            code = str(detail)
+            message = str(detail)
+        raise AudifactError(code, message, resp.status_code)
+
+    def _body_store(self) -> SignedBodyStore:
+        if self._signed_body_store is None:
+            path = self.signed_body_path
+            if path is None:
+                path = default_signed_body_path()
+            self._signed_body_store = SignedBodyStore(path)
+        return self._signed_body_store
+
+    def _keep_local_copy(self, body: bytes, signature: str, data: dict) -> None:
+        """Best effort. A local failure is logged and never fails the send."""
+        if not self.keep_signed_bodies:
+            return
+        try:
+            event_hash = data.get("event_hash") if isinstance(data, dict) else None
+            if not isinstance(event_hash, str) or not event_hash.strip():
+                _logger.warning("local signed body was not saved: response has no event_hash")
+                return
+            signed_body_hash = _returned_or_computed(
+                data.get("signed_body_hash") if isinstance(data, dict) else None,
+                body_digest(body).hex(),
+            )
+            computed_sig = signature_digest(signature)
+            signature_hash = _returned_or_computed(
+                data.get("signature_hash") if isinstance(data, dict) else None,
+                computed_sig.hex() if computed_sig is not None else None,
+            )
+            if signature_hash is None:
+                _logger.warning("local signed body was not saved: signature hash is not available")
+                return
+            self._body_store().remember(
+                event_hash=event_hash.strip(),
+                body=body,
+                signature=signature,
+                signed_body_hash=signed_body_hash,
+                signature_hash=signature_hash,
+                agent_public_key=self.public_key,
+            )
+        except Exception as exc:
+            _logger.warning("local signed body was not saved: %s", exc)
 
     def _has_api_key(self) -> bool:
         return bool(self.session.headers.get("X-API-Key"))

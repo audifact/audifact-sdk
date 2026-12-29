@@ -776,7 +776,7 @@ class AudifactTracer:
         if not LANGCHAIN_AVAILABLE:
             raise ImportError(
                 "LangGraph/LangChain not installed. "
-                "pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.1[langgraph]'"
+                "pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.2[langgraph]'"
             )
 
         # Support wrapping before compile

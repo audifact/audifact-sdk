@@ -15,6 +15,6 @@ def __getattr__(name):
         except ImportError as e:
             raise ImportError(
                 "Audifact CrewAI support requires extra dependencies.\n"
-                "Install with: pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.1[crewai]'"
+                "Install with: pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.2[crewai]'"
             ) from e
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
