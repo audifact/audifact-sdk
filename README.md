@@ -210,7 +210,7 @@ Set `AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE`. Events go to `https://api.audifact.
 - `canonical_json(obj)` - sorted keys, compact separators, UTF-8 bytes. This is the serializer `AudifactClient` signs.
 - `verify_signed_body(body, signature_b64, public_key, signed_body_hash=None, signature_hash=None)` - signature over the body, plus SHA-256 of the body and SHA-256 of the decoded signature when those hashes are given. A bad match returns a result.
 - `get_signed_body(event_hash)` - `GET /events/{event_hash}/signed-body`. Returns the body bytes and the four headers.
-- `AudifactClient(..., keep_signed_bodies=True, signed_body_path=None)` - optional local sqlite copy of each sent body. Off by default. A local write failure is logged and does not fail the send.
+- `AudifactClient(..., keep_signed_bodies=True, signed_body_path=None)` - optional local sqlite copy of each sent body, including `hash_version` when the server returns it. Off by default. A local write failure is logged and does not fail the send.
 - `compare_signed_bodies(store, client)` - compare each local row with the server copy. Reports match, mismatch and the field, missing on server, or an unreadable local row.
 - `get_or_create_org()` - optional; resolve org uuid via API key context (explorer links / tooling only)
 

@@ -15,6 +15,7 @@ from audifact.client import AudifactClient
 from audifact.compare import SignedBodyCompare
 from audifact.local_bodies import (
     LocalFileError,
+    SignedBodyRow,
     SignedBodyStore,
     UnreadableSignedBody,
     default_signed_body_path,
@@ -200,6 +201,7 @@ def test_local_copy_stores_exact_body_and_server_hashes(tmp_path, monkeypatch):
             "event_hash": "ef" * 32,
             "signed_body_hash": "11" * 32,
             "signature_hash": "22" * 32,
+            "hash_version": 2,
         })
 
     monkeypatch.setattr(client.session, "post", fake_post)
@@ -214,6 +216,7 @@ def test_local_copy_stores_exact_body_and_server_hashes(tmp_path, monkeypatch):
     assert row.event_hash == "ef" * 32
     assert row.signed_body_hash == "11" * 32
     assert row.signature_hash == "22" * 32
+    assert row.hash_version == 2
     assert row.agent_public_key == client.public_key
     assert hashlib.sha256(row.body).hexdigest() != row.signed_body_hash
 
@@ -233,6 +236,7 @@ def test_local_copy_computes_hashes_when_the_server_omits_them(tmp_path, monkeyp
     row = SignedBodyStore(path).rows()[0]
     assert row.signed_body_hash == hashlib.sha256(sent["body"]).hexdigest()
     assert row.signature_hash == signature_digest(sent["signature"]).hex()
+    assert row.hash_version is None
 
 
 def test_local_write_failure_is_logged_and_does_not_fail_the_send(tmp_path, monkeypatch, caplog):
@@ -372,6 +376,65 @@ def test_compare_reports_match_mismatch_missing_and_unreadable(tmp_path):
     unreadable = [item for item in results if item.status == "unreadable"]
     assert unreadable and "could not be read" in unreadable[0].reason
     assert all(isinstance(item, SignedBodyCompare) for item in results)
+
+
+def test_old_local_row_without_hash_version_still_loads_and_compares(tmp_path):
+    path = tmp_path / "old.sqlite"
+    body = b'{"label":"old"}'
+    event_hash = "66" * 32
+    conn = sqlite3.connect(path)
+    conn.execute(
+        """
+        CREATE TABLE signed_bodies (
+            event_hash TEXT PRIMARY KEY,
+            body BLOB NOT NULL,
+            signature TEXT NOT NULL,
+            signed_body_hash TEXT NOT NULL,
+            signature_hash TEXT NOT NULL,
+            agent_public_key TEXT
+        )
+        """
+    )
+    conn.execute(
+        """
+        INSERT INTO signed_bodies (
+            event_hash, body, signature, signed_body_hash,
+            signature_hash, agent_public_key
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (event_hash, body, "sig-old", "aa" * 32, "bb" * 32, "pub"),
+    )
+    conn.commit()
+    conn.close()
+
+    store = SignedBodyStore(path)
+    loaded = store.rows()
+    assert len(loaded) == 1
+    assert isinstance(loaded[0], SignedBodyRow)
+    assert loaded[0].hash_version is None
+    assert loaded[0].body == body
+
+    class Server:
+        def get_signed_body(self, requested):
+            assert requested == event_hash
+            return SignedBodyDownload(body, "sig-old", "aa" * 32, "bb" * 32, "pub")
+
+    compared = compare_signed_bodies(store, Server())
+    assert compared[0].status == "match"
+    assert compared[0].event_hash == event_hash
+
+    store.remember(
+        event_hash="77" * 32,
+        body=b"{}",
+        signature="sig-new",
+        signed_body_hash="cc" * 32,
+        signature_hash="dd" * 32,
+        agent_public_key="pub",
+        hash_version=2,
+    )
+    by_hash = {row.event_hash: row for row in store.rows() if isinstance(row, SignedBodyRow)}
+    assert by_hash[event_hash].hash_version is None
+    assert by_hash["77" * 32].hash_version == 2
 
 
 def test_compare_reports_missing_on_server(tmp_path):

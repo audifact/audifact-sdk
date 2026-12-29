@@ -103,6 +103,12 @@ def _stable_json(obj) -> str:
     return canonical_json(obj).decode("utf-8")
 
 
+def _hash_version(value) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
 def _returned_or_computed(returned, computed: str | None) -> str | None:
     if isinstance(returned, str) and returned.strip():
         return returned.strip().lower()
@@ -332,6 +338,9 @@ class AudifactClient:
                 signed_body_hash=signed_body_hash,
                 signature_hash=signature_hash,
                 agent_public_key=self.public_key,
+                hash_version=_hash_version(
+                    data.get("hash_version") if isinstance(data, dict) else None
+                ),
             )
         except Exception as exc:
             _logger.warning("local signed body was not saved: %s", exc)

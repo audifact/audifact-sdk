@@ -50,6 +50,7 @@ class SignedBodyRow:
     signed_body_hash: str
     signature_hash: str
     agent_public_key: str | None
+    hash_version: int | None = None
 
 
 def default_signed_body_path() -> Path:
@@ -86,7 +87,7 @@ class SignedBodyStore:
             found = conn.execute(
                 """
                 SELECT rowid, event_hash, body, signature, signed_body_hash,
-                       signature_hash, agent_public_key
+                       signature_hash, agent_public_key, hash_version
                 FROM signed_bodies
                 ORDER BY event_hash
                 """
@@ -104,6 +105,7 @@ class SignedBodyStore:
         signed_body_hash: str,
         signature_hash: str,
         agent_public_key: str | None,
+        hash_version: int | None = None,
     ) -> None:
         """Save the first row for this event hash. A later call keeps that row."""
 
@@ -112,8 +114,8 @@ class SignedBodyStore:
                 """
                 INSERT OR IGNORE INTO signed_bodies (
                     event_hash, body, signature, signed_body_hash,
-                    signature_hash, agent_public_key
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    signature_hash, agent_public_key, hash_version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     event_hash,
@@ -122,6 +124,7 @@ class SignedBodyStore:
                     signed_body_hash,
                     signature_hash,
                     agent_public_key,
+                    hash_version,
                 ),
             )
 
@@ -282,10 +285,19 @@ class SignedBodyStore:
                 signature TEXT NOT NULL,
                 signed_body_hash TEXT NOT NULL,
                 signature_hash TEXT NOT NULL,
-                agent_public_key TEXT
+                agent_public_key TEXT,
+                hash_version INTEGER
             )
             """
         )
+        columns = {
+            row[1]
+            for row in conn.execute("PRAGMA table_info(signed_bodies)")
+        }
+        if "hash_version" not in columns:
+            conn.execute(
+                "ALTER TABLE signed_bodies ADD COLUMN hash_version INTEGER"
+            )
 
     def _chmod_files(self) -> None:
         text = str(self.path)
@@ -338,7 +350,7 @@ def _read_row(row: Any) -> SignedBodyRow | UnreadableSignedBody:
 
 def _parse_row(row: Any) -> SignedBodyRow | None:
     try:
-        event_hash, body, signature, signed_body_hash, signature_hash, public_key = row
+        event_hash, body, signature, signed_body_hash, signature_hash, public_key, hash_version = row
     except (TypeError, ValueError):
         return None
     if not isinstance(event_hash, str) or not event_hash:
@@ -353,6 +365,10 @@ def _parse_row(row: Any) -> SignedBodyRow | None:
         return None
     if public_key is not None and not isinstance(public_key, str):
         return None
+    if isinstance(hash_version, bool) or (
+        hash_version is not None and not isinstance(hash_version, int)
+    ):
+        hash_version = None
     return SignedBodyRow(
         event_hash=event_hash,
         body=bytes(body),
@@ -360,4 +376,5 @@ def _parse_row(row: Any) -> SignedBodyRow | None:
         signed_body_hash=signed_body_hash,
         signature_hash=signature_hash,
         agent_public_key=public_key or None,
+        hash_version=hash_version,
     )

@@ -7,7 +7,7 @@
 - `canonical_json` serializes a payload with sorted keys, compact separators, and UTF-8. `AudifactClient` signs and sends those bytes.
 - `verify_signed_body` checks the signature over the body bytes. When a body hash or a signature hash is given, it also checks SHA-256 of the body and SHA-256 of the decoded signature. A bad match returns a result. It raises only when the input cannot be checked.
 - `AudifactClient.get_signed_body` calls `GET /events/{event_hash}/signed-body` and returns the body bytes plus the four response headers.
-- `AudifactClient(keep_signed_bodies=True, signed_body_path=None)` stores each sent body in sqlite. It is off by default. The file sits beside the runtime store under the user's home. A local write failure is logged and does not fail the send.
+- `AudifactClient(keep_signed_bodies=True, signed_body_path=None)` stores each sent body in sqlite. It is off by default. The file sits beside the runtime store under the user's home. A local write failure is logged and does not fail the send. The row stores `hash_version` when the send response includes it. An older row without that column still loads and compares.
 - `compare_signed_bodies` fetches the server copy of each local row and reports match, mismatch, missing on server, or an unreadable local row.
 
 ## 0.5.1
