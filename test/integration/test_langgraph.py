@@ -5,7 +5,22 @@ Running this file directly also requires AUDIFACT_LIVE_TESTS=1.
 
 import os
 
+
+def _load_support():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent / "live_support.py"
+    spec = importlib.util.spec_from_file_location("audifact_live_support", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def test_live_langgraph():
+    support = _load_support()
+    api_key = support.require_api_key()
+
     from langgraph.graph import StateGraph, END
     from typing import TypedDict, Annotated
     import operator
@@ -41,9 +56,10 @@ def test_live_langgraph():
 
     # Use the adapter
     tracer = AudifactTracer(
-        api_key="af_YOUR_API_KEY_HERE",
+        api_key=api_key,
         debug=True
     )
+    accepted = support.watch_event_hashes(tracer)
     traced_app = tracer.wrap(compiled)
 
     # Run a flow that hits multiple paths
@@ -53,6 +69,7 @@ def test_live_langgraph():
     # Run another with tool path
     result2 = traced_app.invoke({"messages": ["Use tool"]})
     print("Tool path result:", result2)
+    support.assert_event_accepted(tracer, accepted)
 
 
 if __name__ == "__main__":

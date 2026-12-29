@@ -13,7 +13,8 @@
 - A failed send logs one warning per tracer instance, including the base URL and the error.
 - The LangGraph first-run message no longer prints the private signing key. It shows the agent id, the public key, and the keys file path.
 - `.audifact/` is gitignored. Do not commit it.
-- `pytest` does not call the hosted API. It sets `AUDIFACT_BASE_URL` to `http://127.0.0.1:9` and writes signing keys under a temporary home. The live crew and LangGraph scripts live in `test/integration/` and stay uncollected unless `AUDIFACT_LIVE_TESTS=1`.
+- `pytest` does not call the hosted API. It sets `AUDIFACT_BASE_URL` to `http://127.0.0.1:9` and writes signing keys under a temporary home, then removes that home when the session ends. The live crew and LangGraph scripts live in `test/integration/` and stay uncollected unless `AUDIFACT_LIVE_TESTS=1`. With that flag, only those integration tests keep the caller's base URL, home, and `AUDIFACT_API_KEY`. They read the key from the environment and fail if Audifact does not accept an event.
+- Error-outcome sends that fail log the same one-time send warning. The framework's own exception is still re-raised.
 - LangGraph logs the same one-time missing-client warning as the other tracers.
 - `log_raw` is ignored. Pass `include_context=True` to store prompts and outputs. The tracer logs one warning when `log_raw` is passed.
 - Send-failure warnings are explicit calls, once per tracer instance, and the once-flag is guarded by a lock.

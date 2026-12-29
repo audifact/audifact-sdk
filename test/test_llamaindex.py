@@ -3,6 +3,7 @@
 import json
 from typing import Any, List, Optional
 
+import pytest
 from pydantic import BaseModel, Field
 
 from audifact.llamaindex import AudifactLlamaIndexTracer
@@ -44,6 +45,35 @@ class _MockAgent:
 class _StructuredAnswer(BaseModel):
     answer: str
     confidence: float = Field(0.9, ge=0.0, le=1.0)
+
+
+def test_query_error_outcome_send_failure_warns_and_reraises(capsys):
+    class FrameworkBroke(RuntimeError):
+        pass
+
+    class _Client:
+        base_url = "http://127.0.0.1:9"
+
+        def log_decision(self, **kwargs):
+            return {"event_hash": "dh-accepted"}
+
+        def log_outcome(self, **kwargs):
+            raise RuntimeError("ledger down")
+
+    class _Engine:
+        def query(self, query_str, **kwargs):
+            raise FrameworkBroke("model exploded")
+
+    tracer = AudifactLlamaIndexTracer(client=_Client())
+    tracer.debug = False
+    traced = tracer.wrap(_Engine())
+    with pytest.raises(FrameworkBroke, match="model exploded") as raised:
+        traced.query("What failed?")
+    assert str(raised.value) == "model exploded"
+    out = capsys.readouterr().out
+    assert out.count("WARNING: send failed") == 1
+    assert "[AudifactLlamaIndex]" in out
+    assert "ledger down" in out
 
 
 def test_query_engine_emits_retrieval_and_response():

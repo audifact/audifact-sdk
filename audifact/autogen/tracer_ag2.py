@@ -686,8 +686,8 @@ class _AudifactWrappedModernAgent:
                         outcome_value=0.0,
                         metadata_json=err_meta,
                     )
-                except Exception:
-                    pass
+                except Exception as e:
+                    warn_send_failure(self._tracer, "[AudifactAG2]", e)
             raise
 
     # Also provide run_stream override so that direct `traced_agent.run_stream(task=...)`
@@ -820,8 +820,8 @@ class _AudifactWrappedModernAgent:
                         outcome_value=0.0,
                         metadata_json=err_meta,
                     )
-                except Exception:
-                    pass
+                except Exception as e:
+                    warn_send_failure(self._tracer, "[AudifactAG2]", e)
             raise
 
     # Delegate everything else (important for drop-in replacement)

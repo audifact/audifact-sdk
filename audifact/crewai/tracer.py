@@ -574,8 +574,8 @@ class AudifactTracer:
                                         "duration_ms": dur,
                                     },
                                 )
-                            except Exception:
-                                pass
+                            except Exception as e:
+                                warn_send_failure(self._tracer, "[AudifactCrewAI]", e)
                         raise
                     finally:
                         if dh:
@@ -687,8 +687,8 @@ class AudifactTracer:
                                         "duration_ms": dur,
                                     },
                                 )
-                            except Exception:
-                                pass
+                            except Exception as e:
+                                warn_send_failure(self._tracer, "[AudifactCrewAI]", e)
                         raise
                     finally:
                         if dh:
@@ -761,8 +761,8 @@ class AudifactTracer:
                                 "error": str(exc)[:500],
                             },
                         )
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        warn_send_failure(tracer, "[AudifactCrewAI]", e)
                 raise
             finally:
                 # Restore runner methods and lists

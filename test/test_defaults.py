@@ -386,6 +386,26 @@ raise SystemExit(pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", 
     assert "api.audifact.io" not in combined
 
 
+def test_caller_env_kept_only_for_integration(tmp_path):
+    import importlib.util
+
+    path = Path(__file__).resolve().parent / "offline_env.py"
+    spec = importlib.util.spec_from_file_location("audifact_offline_env_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    live = "/repo/test/integration/test_langgraph.py"
+    unit = "/repo/test/test_defaults.py"
+    assert module.keep_caller_env(True, live) is True
+    assert module.keep_caller_env(False, live) is False
+    assert module.keep_caller_env(True, unit) is False
+
+    home = tmp_path / "offline-home"
+    home.mkdir()
+    (home / "keys.json").write_text("not-a-key")
+    module.remove_tree(home)
+    assert not home.exists()
+
+
 def test_gitignore_and_readme_hide_local_keys():
     root = importlib.import_module("pathlib").Path(__file__).resolve().parents[1]
     ignore = (root / ".gitignore").read_text()

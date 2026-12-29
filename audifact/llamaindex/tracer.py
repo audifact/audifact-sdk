@@ -536,8 +536,8 @@ class _AudifactWrappedQueryEngine:
                         outcome_value=0.0,
                         metadata_json=_to_jsonable({"run_id": run_id, "error": str(exc)[:300]}),
                     )
-                except Exception:
-                    pass
+                except Exception as e:
+                    warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
             raise
 
     async def aquery(self, query_str: str, **kwargs: Any) -> Any:
@@ -607,8 +607,8 @@ class _AudifactWrappedQueryEngine:
                         outcome_value=0.0,
                         metadata_json=_to_jsonable({"run_id": run_id, "error": str(exc)[:300]}),
                     )
-                except Exception:
-                    pass
+                except Exception as e:
+                    warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
             raise
 
     def __getattr__(self, name: str) -> Any:
@@ -691,8 +691,8 @@ class _AudifactWrappedRetriever:
                         outcome_value=0.0,
                         metadata_json={"run_id": run_id, "error": str(exc)[:300]},
                     )
-                except Exception:
-                    pass
+                except Exception as e:
+                    warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
             raise
 
     async def aretrieve(self, query_str: str, **kwargs: Any) -> List[Any]:
@@ -748,8 +748,8 @@ class _AudifactWrappedRetriever:
                         outcome_value=0.0,
                         metadata_json={"run_id": run_id, "error": str(exc)[:300]},
                     )
-                except Exception:
-                    pass
+                except Exception as e:
+                    warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
             raise
 
     def __getattr__(self, name: str) -> Any:
@@ -882,8 +882,8 @@ class _AudifactWrappedAgent:
                 outcome_value=0.0,
                 metadata_json={"run_id": run_id, "error": str(exc)[:300]},
             )
-        except Exception:
-            pass
+        except Exception as e:
+            warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
 
     def chat(self, message: str, **kwargs: Any) -> Any:
         client = acquire_client(self._tracer, "[AudifactLlamaIndex]")
