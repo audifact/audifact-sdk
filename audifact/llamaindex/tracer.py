@@ -61,6 +61,7 @@ from audifact.client import (
     acquire_client,
     log_tracer,
     resolve_base_url,
+    warn_send_failure,
 )
 
 # --- Reused key management (consistent with other tracers) ---
@@ -484,6 +485,7 @@ class _AudifactWrappedQueryEngine:
                 self._tracer._log(f"[LlamaIndex] retrieval dh={dh} q={query_str[:50]}...")
         except Exception as e:
             self._tracer._log(f"[ERROR] retrieval decision failed: {e}")
+            warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
 
         try:
             response = self._inner.query(query_str, **kwargs)
@@ -522,6 +524,7 @@ class _AudifactWrappedQueryEngine:
                         self._tracer._log(f"[LlamaIndex] response dh={dh} nodes={len(nodes)}")
                 except Exception as e:
                     self._tracer._log(f"[ERROR] response outcome failed: {e}")
+                    warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
 
             return response
         except Exception as exc:
@@ -562,6 +565,7 @@ class _AudifactWrappedQueryEngine:
             dh = dec.get("event_hash")
         except Exception as e:
             self._tracer._log(f"[ERROR] async retrieval failed: {e}")
+            warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
 
         try:
             response = await self._inner.aquery(query_str, **kwargs)
@@ -591,6 +595,7 @@ class _AudifactWrappedQueryEngine:
                     )
                 except Exception as e:
                     self._tracer._log(f"[ERROR] async outcome failed: {e}")
+                    warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
 
             return response
         except Exception as exc:
@@ -654,6 +659,7 @@ class _AudifactWrappedRetriever:
             dh = dec.get("event_hash")
         except Exception as e:
             self._tracer._log(f"[ERROR] retrieval decision: {e}")
+            warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
 
         try:
             nodes = self._inner.retrieve(query_str, **kwargs)
@@ -674,6 +680,7 @@ class _AudifactWrappedRetriever:
                     )
                 except Exception as e:
                     self._tracer._log(f"[ERROR] retrieval outcome: {e}")
+                    warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
             return nodes
         except Exception as exc:
             if dh:
@@ -710,6 +717,7 @@ class _AudifactWrappedRetriever:
             dh = dec.get("event_hash")
         except Exception as e:
             self._tracer._log(f"[ERROR] async retrieval: {e}")
+            warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
 
         try:
             nodes = await self._inner.aretrieve(query_str, **kwargs)
@@ -729,6 +737,7 @@ class _AudifactWrappedRetriever:
                     )
                 except Exception as e:
                     self._tracer._log(f"[ERROR] async outcome: {e}")
+                    warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
             return nodes
         except Exception as exc:
             if dh:
@@ -826,6 +835,7 @@ class _AudifactWrappedAgent:
             return dh
         except Exception as e:
             self._tracer._log(f"[ERROR] agent decision: {e}")
+            warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
             return None
 
     def _submit_agent_outcome(
@@ -860,6 +870,7 @@ class _AudifactWrappedAgent:
                 self._tracer._log(f"[LlamaIndex] agent_response dh={dh}")
         except Exception as e:
             self._tracer._log(f"[ERROR] agent outcome: {e}")
+            warn_send_failure(self._tracer, "[AudifactLlamaIndex]", e)
 
     def _submit_agent_error(self, client: Any, dh: Optional[str], run_id: str, exc: Exception) -> None:
         if not dh:

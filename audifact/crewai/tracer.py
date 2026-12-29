@@ -23,7 +23,14 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from uuid import uuid4
 
-from audifact.client import AudifactClient, log_tracer, resolve_base_url, warn_missing_client, AudifactError
+from audifact.client import (
+    AudifactClient,
+    AudifactError,
+    log_tracer,
+    resolve_base_url,
+    warn_missing_client,
+    warn_send_failure,
+)
 
 
 # --- Auto key management for first-time users (exact match to LangGraph) ---
@@ -445,6 +452,7 @@ class AudifactTracer:
                 root_dh = dec.get("event_hash")
             except Exception as e:
                 tracer._log(f"crew_run decision failed: {e}")
+                warn_send_failure(tracer, "[AudifactCrewAI]", e)
 
             # Local mutable state for hierarchy (closed over by patches)
             parent_stack = [root_dh] if root_dh else []
@@ -524,6 +532,7 @@ class AudifactTracer:
                         dh = dec.get("event_hash")
                     except Exception as e:
                         self._tracer._log(f"agent decision failed: {e}")
+                        warn_send_failure(self._tracer, "[AudifactCrewAI]", e)
 
                     if dh:
                         self._push(dh)
@@ -636,6 +645,7 @@ class AudifactTracer:
                         dh = dec.get("event_hash")
                     except Exception as e:
                         self._tracer._log(f"task decision failed: {e}")
+                        warn_send_failure(self._tracer, "[AudifactCrewAI]", e)
 
                     if dh:
                         self._push(dh)
@@ -735,6 +745,7 @@ class AudifactTracer:
                         )
                     except Exception as e:
                         tracer._log(f"crew_complete outcome failed: {e}")
+                        warn_send_failure(tracer, "[AudifactCrewAI]", e)
                 return result
             except Exception as exc:
                 dur = round((time.time() - start_time) * 1000)

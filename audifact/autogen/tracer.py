@@ -29,6 +29,7 @@ from audifact.client import (
     acquire_client,
     log_tracer,
     resolve_base_url,
+    warn_send_failure,
 )
 
 
@@ -460,6 +461,7 @@ class _AudifactWrappedManager:
                             tr._log(f"[DEBUG] agent_execution submitted for {agent_name} dh={dh}")
                     except Exception as e:
                         tr._log(f"[ERROR] agent_execution decision failed for {agent_name}: {e}")
+                        warn_send_failure(tr, "[AudifactAutoGen]", e)
 
                     try:
                         reply = orig_fn(messages=messages, sender=sender, **kwargs)
@@ -479,6 +481,7 @@ class _AudifactWrappedManager:
                                     tr._log(f"[DEBUG] agent_response submitted for {agent_name}")
                             except Exception as e:
                                 tr._log(f"[ERROR] agent_response outcome failed for {agent_name}: {e}")
+                                warn_send_failure(tr, "[AudifactAutoGen]", e)
                         return reply
                     except Exception as exc:
                         if dh:
@@ -489,8 +492,8 @@ class _AudifactWrappedManager:
                                     outcome_value=0.0,
                                     metadata_json={"run_id": getattr(wr, "_run_id", None), "agent_name": agent_name, "error": str(exc)[:300]},
                                 )
-                            except Exception:
-                                pass
+                            except Exception as e:
+                                warn_send_failure(tr, "[AudifactAutoGen]", e)
                         raise
                 return patched_generate
 
@@ -536,6 +539,7 @@ class _AudifactWrappedManager:
                             wrapper._tracer._log(f"[DEBUG] group_chat_start submitted, dh={wrapper._root_dh} input_hash={hval}")
                         except Exception as e:
                             wrapper._tracer._log(f"[ERROR] group_chat_start submit failed: {e}")
+                            warn_send_failure(wrapper._tracer, "[AudifactAutoGen]", e)
                             wrapper._root_dh = None
 
                     # Note: real agents are already patched at wrap time via _patch_real_agents.
@@ -549,7 +553,9 @@ class _AudifactWrappedManager:
                         res = original(self_mgr, messages, sender, config)
                         if wrapper._root_dh:
                             try:
-                                client = wrapper._tracer._get_client()
+                                client = acquire_client(wrapper._tracer, "[AudifactAutoGen]")
+                                if client is None:
+                                    return res
                                 # Gather useful run-level info for group_chat_complete metadata (always)
                                 gc = getattr(self_mgr, "groupchat", None)
                                 final_messages = list(getattr(gc, "messages", []) or []) if gc else []
@@ -589,19 +595,21 @@ class _AudifactWrappedManager:
                                 wrapper._tracer._log(f"[DEBUG] group_chat_complete submitted (num_messages={num_messages})")
                             except Exception as e:
                                 wrapper._tracer._log(f"[ERROR] group_chat_complete submit failed: {e}")
+                                warn_send_failure(wrapper._tracer, "[AudifactAutoGen]", e)
                         return res
                     except Exception as exc:
                         if wrapper._root_dh:
                             try:
-                                client = wrapper._tracer._get_client()
-                                client.log_outcome(
-                                    decision_event_hash=wrapper._root_dh,
-                                    outcome_type="group_chat_error",
-                                    outcome_value=0.0,
-                                    metadata_json={"run_id": wrapper._run_id, "error": str(exc)[:300]},
-                                )
-                            except Exception:
-                                pass
+                                client = acquire_client(wrapper._tracer, "[AudifactAutoGen]")
+                                if client is not None:
+                                    client.log_outcome(
+                                        decision_event_hash=wrapper._root_dh,
+                                        outcome_type="group_chat_error",
+                                        outcome_value=0.0,
+                                        metadata_json={"run_id": wrapper._run_id, "error": str(exc)[:300]},
+                                    )
+                            except Exception as e:
+                                warn_send_failure(wrapper._tracer, "[AudifactAutoGen]", e)
                         raise
                 item["reply_func"] = hooked_run
                 break
@@ -636,6 +644,7 @@ class _AudifactWrappedManager:
             self._tracer._log(f"[DEBUG] group_chat_start (direct) submitted, dh={self._root_dh} input_hash={hval}")
         except Exception as e:
             self._tracer._log(f"[ERROR] group_chat_start (direct) failed: {e}")
+            warn_send_failure(self._tracer, "[AudifactAutoGen]", e)
 
         try:
             result = self._inner.initiate_chat(*args, **kwargs)
@@ -679,6 +688,7 @@ class _AudifactWrappedManager:
                     self._tracer._log(f"[DEBUG] group_chat_complete (direct) submitted (num_messages={num_messages})")
                 except Exception as e:
                     self._tracer._log(f"[ERROR] group_chat_complete (direct) failed: {e}")
+                    warn_send_failure(self._tracer, "[AudifactAutoGen]", e)
             return result
         except Exception as exc:
             if self._root_dh:
@@ -692,8 +702,8 @@ class _AudifactWrappedManager:
                             "error": str(exc)[:300],
                         },
                     )
-                except:
-                    pass
+                except Exception as e:
+                    warn_send_failure(self._tracer, "[AudifactAutoGen]", e)
             raise
 
     def __getattr__(self, name: str) -> Any:
@@ -752,6 +762,7 @@ class _AudifactWrappedAgent:
                 self._tracer._log(f"[DEBUG] agent_execution (standalone) for {getattr(self._inner,'name','agent')}")
         except Exception as e:
             self._tracer._log(f"[ERROR] standalone agent decision failed: {e}")
+            warn_send_failure(self._tracer, "[AudifactAutoGen]", e)
 
         try:
             reply = self._inner.generate_reply(*args, **kwargs)
@@ -772,6 +783,7 @@ class _AudifactWrappedAgent:
                         self._tracer._log(f"[DEBUG] agent_response (standalone) for {getattr(self._inner,'name','agent')}")
                 except Exception as e:
                     self._tracer._log(f"[ERROR] standalone agent_response failed: {e}")
+                    warn_send_failure(self._tracer, "[AudifactAutoGen]", e)
             return reply
         except Exception as exc:
             if dh:
@@ -782,8 +794,8 @@ class _AudifactWrappedAgent:
                         outcome_value=0.0,
                         metadata_json={"error": str(exc)[:300]},
                     )
-                except Exception:
-                    pass
+                except Exception as e:
+                    warn_send_failure(self._tracer, "[AudifactAutoGen]", e)
             raise
 
     def __getattr__(self, name: str) -> Any:

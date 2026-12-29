@@ -3,6 +3,7 @@ __version__ = "0.5.1"
 import base64
 import json
 import os
+import threading
 import time
 from typing import Any, Dict, Optional
 
@@ -12,6 +13,10 @@ from requests.adapters import HTTPAdapter
 
 # Hosted ingest. Callers override with base_url, then AUDIFACT_BASE_URL.
 DEFAULT_BASE_URL = "https://api.audifact.io"
+# Proof pages and the explorer. Not the API host.
+DEFAULT_SITE_URL = "https://audifact.io"
+
+_warn_lock = threading.Lock()
 
 
 def resolve_base_url(base_url: str | None = None) -> str:
@@ -36,45 +41,35 @@ def tracer_base_url(tracer: object) -> str:
 
 
 def warn_once(owner: object, key: str, message: str) -> None:
-    seen = getattr(owner, "_audifact_warned", None)
-    if not isinstance(seen, set):
-        seen = set()
-        try:
-            setattr(owner, "_audifact_warned", seen)
-        except Exception:
-            print(message, flush=True)
+    """Print message once per owner and key. The seen-set is guarded by a lock."""
+    with _warn_lock:
+        seen = getattr(owner, "_audifact_warned", None)
+        if not isinstance(seen, set):
+            seen = set()
+            try:
+                setattr(owner, "_audifact_warned", seen)
+            except Exception:
+                print(message, flush=True)
+                return
+        if key in seen:
             return
-    if key in seen:
-        return
-    seen.add(key)
-    print(message, flush=True)
-
-
-def _is_send_failure(msg: str) -> bool:
-    text = msg.lower()
-    if "fail" not in text and "[error]" not in text:
-        return False
-    skip = (
-        "client setup",
-        "resilient client",
-        "could not build",
-        "could not get client",
-        "could not obtain client",
-        "non-fatal",
-        "ensure_agent",
-    )
-    return not any(part in text for part in skip)
+        seen.add(key)
+        print(message, flush=True)
 
 
 def log_tracer(owner: object, prefix: str, msg: str, *, debug: bool) -> None:
+    """Debug log only. Send failures call warn_send_failure explicitly."""
     if debug:
         print(f"{prefix} {msg}", flush=True)
-    if _is_send_failure(msg):
-        warn_once(
-            owner,
-            "send",
-            f"{prefix} WARNING: send failed (base_url={tracer_base_url(owner)}): {msg}",
-        )
+
+
+def warn_send_failure(owner: object, prefix: str, error: BaseException | str) -> None:
+    """One warning per tracer instance, including where the event was sent."""
+    warn_once(
+        owner,
+        "send",
+        f"{prefix} WARNING: send failed (base_url={tracer_base_url(owner)}): {error}",
+    )
 
 
 def warn_missing_client(owner: object, prefix: str, error: BaseException) -> None:

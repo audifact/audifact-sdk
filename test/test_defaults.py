@@ -2,10 +2,15 @@
 
 import asyncio
 import importlib
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
 
 import pytest
 
-from audifact.client import DEFAULT_BASE_URL, AudifactClient, resolve_base_url
+from audifact.client import DEFAULT_BASE_URL, DEFAULT_SITE_URL, AudifactClient, resolve_base_url, warn_send_failure
 
 HOSTED = "https://api.audifact.io"
 NGINX_URL = "http://nginx:80"
@@ -59,7 +64,10 @@ def _drop_client(tracer):
     tracer.debug = False
 
 
-def test_default_constant():
+def test_default_constant(monkeypatch):
+    # The suite points AUDIFACT_BASE_URL at an unroutable address. Clear it
+    # here so the hosted default can be asserted. Construction does not POST.
+    _clear_url_env(monkeypatch)
     assert DEFAULT_BASE_URL == HOSTED
     assert resolve_base_url(None) == HOSTED
     assert resolve_base_url("") == HOSTED
@@ -113,13 +121,19 @@ def test_tracer_base_url_order_and_no_nginx_swap(monkeypatch, module_path, class
 
 @pytest.mark.parametrize("module_path,class_name,prefix", _TRACER_SPECS)
 def test_send_failure_warns_once_with_base_url(capsys, module_path, class_name, prefix):
-    if module_path == "audifact.langgraph.tracer":
-        pytest.skip("LangGraph send warnings are emitted by AudifactCallbackHandler")
     tracer = _tracer_with_dummy(module_path, class_name)
     tracer.client = type("C", (), {"base_url": HOSTED})()
     tracer.debug = False
-    tracer._log("decision failed: connection refused")
-    tracer._log("outcome failed: timed out")
+    # LangGraph logs through the callback handler, not the tracer.
+    logger = getattr(tracer, "_log", None)
+    if logger is None:
+        handler_cls = getattr(importlib.import_module(module_path), "AudifactCallbackHandler")
+        logger = handler_cls(tracer)._log
+    logger("decision failed: connection refused")
+    logger("[ERROR] outcome failed: timed out")
+    assert "WARNING" not in capsys.readouterr().out
+    warn_send_failure(tracer, prefix, "connection refused")
+    warn_send_failure(tracer, prefix, "timed out")
     out = capsys.readouterr().out
     assert out.count("WARNING: send failed") == 1
     assert f"base_url={HOSTED}" in out
@@ -127,18 +141,26 @@ def test_send_failure_warns_once_with_base_url(capsys, module_path, class_name, 
     assert prefix in out
 
 
-def test_langgraph_callback_send_warning_is_once_per_tracer(capsys):
-    from audifact.langgraph.tracer import AudifactCallbackHandler, AudifactTracer
+def test_warn_send_failure_once_under_threads(capsys):
+    owner = type("T", (), {"client": type("C", (), {"base_url": HOSTED})()})()
+    errors = []
 
-    tracer = AudifactTracer(client=type("C", (), {"base_url": HOSTED})())
-    tracer.debug = False
-    first = AudifactCallbackHandler(tracer)
-    second = AudifactCallbackHandler(tracer)
-    first._log("chain_start submit failed: down")
-    second._log("tool_end failed: still down")
+    def boom():
+        try:
+            warn_send_failure(owner, "[AudifactTracer]", "connection refused")
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=boom) for _ in range(16)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
     out = capsys.readouterr().out
     assert out.count("WARNING: send failed") == 1
     assert f"base_url={HOSTED}" in out
+    assert "connection refused" in out
 
 
 def test_langgraph_ensure_agent_failure_keeps_client_and_hides_private_key(monkeypatch, capsys, tmp_path):
@@ -285,6 +307,83 @@ def test_crewai_missing_client_does_not_raise(capsys):
     out = capsys.readouterr().out
     assert out.count("WARNING: tracing skipped") == 1
     assert "[AudifactCrewAI]" in out
+
+
+def test_langgraph_missing_client_warns_once(capsys):
+    from uuid import uuid4
+
+    from audifact.langgraph.tracer import AudifactCallbackHandler, AudifactTracer
+
+    tracer = AudifactTracer(client=object())
+    tracer.client = None
+    tracer._client_kwargs = None
+    tracer.debug = False
+    handler = AudifactCallbackHandler(tracer)
+    run_id = uuid4()
+    handler.on_chain_start({}, {"x": 1}, run_id=run_id)
+    handler.on_chain_end({"y": 2}, run_id=run_id)
+    out = capsys.readouterr().out
+    assert out.count("WARNING: tracing skipped, no Audifact client") == 1
+    assert "non-fatal logging error" not in out
+
+
+def test_log_raw_is_ignored(capsys):
+    from audifact.langgraph.tracer import AudifactTracer
+
+    tracer = AudifactTracer(client=object(), log_raw=True, include_context=False)
+    assert tracer.include_context is False
+    assert tracer.log_raw is True
+    out = capsys.readouterr().out
+    assert "log_raw is ignored" in out
+    assert "include_context=True" in out
+    assert out.count("WARNING") == 1
+
+    tracer.__init__(client=object(), log_raw=True, include_context=False)
+    assert tracer.include_context is False
+    assert capsys.readouterr().out.count("WARNING") == 0
+
+
+def test_proof_links_use_the_site_host(monkeypatch):
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[1] / "examples" / "frameworks" / "llamaindex_rag_and_agent.py"
+    spec = importlib.util.spec_from_file_location("llamaindex_rag_example", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setenv("AUDIFACT_BASE_URL", DEFAULT_BASE_URL)
+    monkeypatch.delenv("AUDIFACT_PUBLIC_BASE_URL", raising=False)
+    assert DEFAULT_SITE_URL == "https://audifact.io"
+    assert module._proof_base() == DEFAULT_SITE_URL
+    assert module._proof_base() + "/e/abc" == "https://audifact.io/e/abc"
+
+
+def test_collection_does_not_use_the_network():
+    root = Path(__file__).resolve().parents[1]
+    code = r"""
+import socket
+def _blocked(self, address):
+    raise RuntimeError("network connect blocked: %r" % (address,))
+socket.socket.connect = _blocked
+import pytest
+raise SystemExit(pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "test"]))
+"""
+    env = os.environ.copy()
+    env.pop("AUDIFACT_LIVE_TESTS", None)
+    env["PYTHONPATH"] = str(root)
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    combined = proc.stdout + "\n" + proc.stderr
+    assert proc.returncode == 0, combined
+    assert "test/integration" not in combined
+    assert "test_live_" not in combined
+    assert "network connect blocked" not in combined
+    assert "api.audifact.io" not in combined
 
 
 def test_gitignore_and_readme_hide_local_keys():

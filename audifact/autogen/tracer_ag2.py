@@ -60,6 +60,7 @@ from audifact.client import (
     acquire_client,
     log_tracer,
     resolve_base_url,
+    warn_send_failure,
 )
 
 # --- Reused key management (same as other tracers for consistency) ---
@@ -549,6 +550,7 @@ class _AudifactWrappedModernAgent:
                 self._tracer._log(f"[AG2] agent_execution for {self._name} dh={dh}")
         except Exception as e:
             self._tracer._log(f"[ERROR] agent_execution decision failed: {e}")
+            warn_send_failure(self._tracer, "[AudifactAG2]", e)
 
         final_response = None
         thought_contents: list[str] = []
@@ -667,6 +669,7 @@ class _AudifactWrappedModernAgent:
                         self._tracer._log(f"[AG2] agent_response for {self._name} (structured={bool(output_json)})")
                 except Exception as e:
                     self._tracer._log(f"[ERROR] agent_response outcome failed: {e}")
+                    warn_send_failure(self._tracer, "[AudifactAG2]", e)
 
             # The stream already yielded the final Response; nothing more to return.
         except Exception as exc:
@@ -735,6 +738,7 @@ class _AudifactWrappedModernAgent:
             dh = dec.get("event_hash")
         except Exception as e:
             self._tracer._log(f"[ERROR] agent_execution decision failed: {e}")
+            warn_send_failure(self._tracer, "[AudifactAG2]", e)
 
         final_tr = None
         try:
@@ -805,6 +809,7 @@ class _AudifactWrappedModernAgent:
                     )
                 except Exception as e:
                     self._tracer._log(f"[ERROR] agent_response outcome failed: {e}")
+                    warn_send_failure(self._tracer, "[AudifactAG2]", e)
         except Exception as exc:
             if dh:
                 try:

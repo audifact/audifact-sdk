@@ -40,7 +40,7 @@ from typing import Any, List, Optional
 
 from pydantic import BaseModel, Field
 
-from audifact.client import DEFAULT_BASE_URL
+from audifact.client import DEFAULT_BASE_URL, DEFAULT_SITE_URL
 from audifact.llamaindex import AudifactLlamaIndexTracer
 
 
@@ -224,8 +224,12 @@ def _build_tracer() -> tuple[AudifactLlamaIndexTracer, Any, bool]:
     return tracer, recorder, False
 
 
-def _explorer_base() -> str:
-    return os.getenv("AUDIFACT_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
+def _proof_base() -> str:
+    """Public proof pages live on the site, not the API host."""
+    explicit = (os.getenv("AUDIFACT_PUBLIC_BASE_URL") or "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    return DEFAULT_SITE_URL.rstrip("/")
 
 
 def _print_submitted_events(recorder: Any, tracer: AudifactLlamaIndexTracer, demo: bool) -> None:
@@ -240,7 +244,7 @@ def _print_submitted_events(recorder: Any, tracer: AudifactLlamaIndexTracer, dem
         except Exception:
             pass
 
-    base = _explorer_base()
+    proof_base = _proof_base()
     mode_label = "DEMO MODE - no events written" if demo else "REAL MODE - submitted to ledger"
 
     print(f"\n=== Events ({mode_label}) - {len(recorder.decisions)} decisions, {len(recorder.outcomes)} outcomes ===\n")
@@ -252,8 +256,8 @@ def _print_submitted_events(recorder: Any, tracer: AudifactLlamaIndexTracer, dem
         print(f"  decision_type  : {d.get('decision_type')}")
         print(f"  public_decision: {d.get('public_decision')}")
         print(f"  context_json   : {list((d.get('context_json') or {}).keys())}")
-        if not demo and agent_id and eh and not str(eh).startswith("demo-"):
-            print(f"  explorer       : {base}/dashboard/explorer?agent_id={agent_id}&event_hash={eh}")
+        if not demo and eh and not str(eh).startswith("demo-"):
+            print(f"  proof          : {proof_base}/e/{eh}")
         print()
 
     for i, o in enumerate(recorder.outcomes, 1):

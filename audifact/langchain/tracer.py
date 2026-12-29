@@ -31,6 +31,7 @@ from audifact.client import (
     acquire_client,
     log_tracer,
     resolve_base_url,
+    warn_send_failure,
 )
 
 # --- Shared helpers (consistent with LlamaIndex / AG2 tracers) ---
@@ -678,6 +679,7 @@ class _TraceMixin:
             return dh
         except Exception as e:
             self._tracer._log(f"[ERROR] decision failed: {e}")
+            warn_send_failure(self._tracer, "[AudifactLangChain]", e)
             return None
 
     def _log_outcome(
@@ -728,6 +730,7 @@ class _TraceMixin:
                 self._tracer._log(f"[LangChain] {out_type} dh={dh}")
         except Exception as e:
             self._tracer._log(f"[ERROR] outcome failed: {e}")
+            warn_send_failure(self._tracer, "[AudifactLangChain]", e)
     def _submit_error(self, client: Any, dh: Optional[str], run_id: str, exc: Exception, err_type: Optional[str] = None) -> None:
         if not dh:
             return
@@ -739,8 +742,8 @@ class _TraceMixin:
                 outcome_value=0.0,
                 metadata_json=_to_jsonable({"run_id": run_id, "error": str(exc)[:300]}),
             )
-        except Exception:
-            pass
+        except Exception as e:
+            warn_send_failure(self._tracer, "[AudifactLangChain]", e)
 
 
 class _AudifactWrappedRunnable(_TraceMixin):

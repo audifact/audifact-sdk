@@ -41,3 +41,7 @@ Documentation = "https://github.com/audifact/audifact-sdk#readme"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["audifact*"]
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+pythonpath = ["."]

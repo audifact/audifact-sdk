@@ -95,7 +95,15 @@ def _looks_like_runnable_or_graph(obj: Any) -> bool:
         or hasattr(obj, "add_edge")
     )
 
-from audifact.client import AudifactClient, AudifactError, log_tracer, resolve_base_url
+from audifact.client import (
+    AudifactClient,
+    AudifactError,
+    log_tracer,
+    resolve_base_url,
+    warn_missing_client,
+    warn_once,
+    warn_send_failure,
+)
 
 
 def _stable_json(obj: Any) -> str:
@@ -133,10 +141,18 @@ class AudifactCallbackHandler(BaseCallbackHandler):
     def _log(self, msg: str) -> None:
         log_tracer(self.tracer, "[AudifactTracer]", msg, debug=self.tracer.debug)
 
+    def _note_callback_error(self, error: BaseException) -> None:
+        """Missing client gets the shared one-time warning. A real send gets the send warning."""
+        if getattr(self.tracer, "client", None) is None:
+            warn_missing_client(self.tracer, "[AudifactTracer]", error)
+        else:
+            warn_send_failure(self.tracer, "[AudifactTracer]", error)
+
     def _safe(self, fn, *args, **kwargs) -> None:
         try:
             fn(*args, **kwargs)
         except Exception as e:
+            self._note_callback_error(e)
             self._log(f"non-fatal logging error: {e}")
 
     # --- Helpers for include_context (clarity over terseness) ---
@@ -234,6 +250,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
             if parent_run_id is None:
                 self.graph_decision_hash = dh
         except Exception as e:
+            self._note_callback_error(e)
             self._log(f"chain_start submit failed: {e}")
             self.run_decisions[str(run_id)] = None
 
@@ -269,6 +286,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                     output_json=output_json,
                 )
         except Exception as e:
+            self._note_callback_error(e)
             self._log(f"chain_end submit failed: {e}")
 
         # Detect LangGraph interrupt / human-in-the-loop
@@ -286,6 +304,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                     public_decision_label="Graph interrupted for human input/approval",
                 )
             except Exception as e:
+                self._note_callback_error(e)
                 self._log(f"interrupt log failed: {e}")
 
     def on_chain_error(
@@ -303,8 +322,8 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                     outcome_value=0.0,
                     metadata_json={"error": str(error)[:500], "run_id": str(run_id)},
                 )
-            except Exception:
-                pass
+            except Exception as e:
+                self._note_callback_error(e)
 
     # --- LLM hooks ---
     def on_llm_start(
@@ -359,6 +378,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
             )
             self.run_decisions[str(run_id)] = dec.get("event_hash")
         except Exception as e:
+            self._note_callback_error(e)
             self._log(f"llm_start failed: {e}")
 
     def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
@@ -392,6 +412,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                     output_json=output_json,
                 )
             except Exception as e:
+                self._note_callback_error(e)
                 self._log(f"llm_end failed: {e}")
 
     # --- Tool hooks ---
@@ -431,6 +452,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
             )
             self.run_decisions[str(run_id)] = dec.get("event_hash")
         except Exception as e:
+            self._note_callback_error(e)
             self._log(f"tool_start failed: {e}")
 
     def on_tool_end(self, output: Any, *, run_id: UUID, **kwargs: Any) -> None:
@@ -452,6 +474,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                     output_json=output_json,
                 )
             except Exception as e:
+                self._note_callback_error(e)
                 self._log(f"tool_end failed: {e}")
 
     # Optional: error for tools/llm
@@ -471,8 +494,8 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                     outcome_value=0.0,
                     metadata_json={"error": str(error)[:300]},
                 )
-            except Exception:
-                pass
+            except Exception as e:
+                self._note_callback_error(e)
 
 
 class _AudifactWrapped:
@@ -603,10 +626,15 @@ class AudifactTracer:
         self.log_raw = log_raw
         self.debug = debug
         self.agent_name = agent_name
-        # log_raw is the old name and is not read elsewhere. include_context is the switch.
-        if log_raw:
-            include_context = True
+        # log_raw used to be stored and ignored. Do not start storing prompts for old callers.
         self.include_context = include_context
+        if log_raw:
+            warn_once(
+                self,
+                "log_raw",
+                "[AudifactTracer] WARNING: log_raw is ignored. "
+                "Pass include_context=True to store prompts and outputs.",
+            )
 
         if client is not None:
             self.client = client
