@@ -99,18 +99,16 @@ def test_chain_response_public_decision_is_clean_and_short():
     traced = tracer.wrap(_MockChain())
     traced.invoke("What is the liability cap?")
 
-    dec_pub = collector.decisions[0].get("public_decision_label") or ""
-    assert dec_pub.startswith("Chain run ·")
-    assert len(dec_pub) <= 90
-    assert collector.decisions[0].get("public_context_json")
-    assert collector.decisions[0]["public_context_json"].get("framework") == "langchain"
+    dec = collector.decisions[0]
+    assert not any(key.startswith("public_") for key in dec)
+    assert dec["decision_value"] == "mock-chain"
+    assert "liability" not in dec["decision_label"].lower()
+    assert dec["decision_label"].startswith("Chain run ·")
 
-    pub = collector.outcomes[0].get("public_outcome_label") or ""
-    assert pub.startswith("Chain result:")
-    assert len(pub) <= 90
-    assert "liability" in pub.lower() or "answer" in pub.lower() or "capped" in pub.lower()
-    assert collector.outcomes[0].get("public_output_json")
-    assert collector.outcomes[0]["public_output_json"].get("result_preview")
+    out = collector.outcomes[0]
+    assert not any(key.startswith("public_") for key in out)
+    assert out["outcome_label"] == "Chain result"
+    assert "liability" not in out["outcome_label"].lower()
 
 
 def test_structured_pydantic_output():
@@ -120,7 +118,11 @@ def test_structured_pydantic_output():
         def invoke(self, input: Any, **kwargs):
             return _StructuredAnswer(answer="capped at 12 months", confidence=0.94)
 
-    tracer = AudifactLangChainTracer(client=collector, include_context=True)
+    tracer = AudifactLangChainTracer(
+        client=collector,
+        include_context=True,
+        include_public_context=True,
+    )
     traced = tracer.wrap(StructuredChain())
     traced.invoke("structured")
 
@@ -129,6 +131,78 @@ def test_structured_pydantic_output():
     assert out["confidence"] == 0.94
     pub_out = collector.outcomes[0]["public_output_json"]
     assert pub_out.get("confidence") == 0.94
+
+
+QUESTION = "What is the liability cap?"
+
+
+def _public_keys(payload):
+    return {key for key in payload if key.startswith("public_")}
+
+
+def _run_chain(**flags):
+    collector = _Collector()
+    tracer = AudifactLangChainTracer(client=collector, **flags)
+    tracer.wrap(_MockChain()).invoke(QUESTION)
+    return collector.decisions[0], collector.outcomes[0]
+
+
+def test_include_context_alone_publishes_nothing():
+    dec, out = _run_chain(include_context=True)
+    assert _public_keys(dec) == set()
+    assert _public_keys(out) == set()
+    assert "liability" in dec["decision_value"].lower()
+    assert dec["context_json"]["input"]
+
+
+def test_defaults_publish_nothing_and_keep_private_text_out():
+    dec, out = _run_chain()
+    assert _public_keys(dec) == set()
+    assert _public_keys(out) == set()
+    assert "liability" not in dec["decision_value"].lower()
+    assert "liability" not in dec["decision_label"].lower()
+    assert "liability" not in out["outcome_label"].lower()
+    assert "input" not in dec["context_json"]
+
+
+def test_include_public_labels_publishes_labels_only():
+    dec, out = _run_chain(include_public_labels=True)
+    assert dec["public_decision_label"].startswith("Chain run ·")
+    assert "public_decision_value" in dec
+    assert "public_decision_type" in dec
+    assert "public_context_json" not in dec
+    assert out["public_outcome_label"].startswith("Chain result")
+    assert "public_output_json" not in out
+    assert "liability" not in dec["decision_value"].lower()
+
+
+def test_include_public_context_publishes_json_only():
+    dec, out = _run_chain(include_public_context=True)
+    assert _public_keys(dec) == {"public_context_json"}
+    assert dec["public_context_json"]["framework"] == "langchain"
+    assert "input_preview" in dec["public_context_json"]
+    assert _public_keys(out) == {"public_output_json"}
+    assert out["public_output_json"].get("result_preview")
+
+
+def test_tracer_inherits_client_flags_and_explicit_false_wins():
+    class _Flagged(_Collector):
+        include_public_labels = True
+        include_public_context = True
+
+    inherited = _Flagged()
+    AudifactLangChainTracer(client=inherited).wrap(_MockChain()).invoke(QUESTION)
+    assert "public_decision_label" in inherited.decisions[0]
+    assert "public_context_json" in inherited.decisions[0]
+
+    overridden = _Flagged()
+    AudifactLangChainTracer(
+        client=overridden,
+        include_public_labels=False,
+        include_public_context=False,
+    ).wrap(_MockChain()).invoke(QUESTION)
+    assert _public_keys(overridden.decisions[0]) == set()
+    assert _public_keys(overridden.outcomes[0]) == set()
 
 
 if __name__ == "__main__":

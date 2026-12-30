@@ -69,15 +69,17 @@ crew = Crew(
 )
 
 # === Audifact Tracing ===
-# include_context=False (default) keeps only hashes + safe metadata for privacy.
+# include_context=False (default) keeps private events to hashes and structure.
 # Set True ONLY if you need full context in context_json and full outputs in output_json
-# (data must be non-sensitive).
+# (data must be non-sensitive). Nothing is public unless you turn a public flag on.
 tracer = AudifactTracer(
     api_key="af_YOUR_API_KEY_HERE",
     # Default is https://api.audifact.io. For local: base_url="http://localhost:8000"
     debug=True,
     agent_name="auditable-research-crew",
-    #include_context=True,  # opt-in for richer (full) input/output data
+    #include_context=True,  # private input/output only
+    include_public_labels=False,
+    include_public_context=False,
 )
 
 traced_crew = tracer.wrap(crew)

@@ -99,7 +99,11 @@ from audifact.client import (
     AudifactClient,
     AudifactError,
     log_tracer,
+    open_tracer_client,
+    private_error_text,
     resolve_base_url,
+    resolve_public_flags,
+    tracer_public_fields,
     warn_missing_client,
     warn_once,
     warn_send_failure,
@@ -161,7 +165,8 @@ class AudifactCallbackHandler(BaseCallbackHandler):
 
         Default (safe): only the hash.
         When tracer.include_context=True: include the full input data (plus hash).
-        This is opt-in only; raw/sensitive data is never sent unless explicitly enabled.
+        That blob is private. Nothing is public unless include_public_labels
+        or include_public_context is on. include_context never publishes.
         """
         if self.tracer.include_context and raw_input is not None:
             cj = {"input": raw_input}
@@ -243,7 +248,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                 decision_value=d_val,
                 context_json=self._build_context_json(inputs, inp_h),
                 metadata_json=meta,
-                public_decision_label=public,
+                **self.tracer._public_fields(public_decision_label=public),
             )
             dh = dec.get("event_hash")
             self.run_decisions[str(run_id)] = dh
@@ -301,7 +306,9 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                         "run_id": str(run_id),
                         "graph_decision": self.graph_decision_hash,
                     },
-                    public_decision_label="Graph interrupted for human input/approval",
+                    **self.tracer._public_fields(
+                        public_decision_label="Graph interrupted for human input/approval",
+                    ),
                 )
             except Exception as e:
                 self._note_callback_error(e)
@@ -320,7 +327,10 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                     decision_event_hash=dh,
                     outcome_type="error",
                     outcome_value=0.0,
-                    metadata_json={"error": str(error)[:500], "run_id": str(run_id)},
+                    metadata_json={
+                        "error": private_error_text(error, self.tracer.include_context, 500),
+                        "run_id": str(run_id),
+                    },
                 )
             except Exception as e:
                 self._note_callback_error(e)
@@ -374,7 +384,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                 decision_value=model,
                 context_json=self._build_context_json(prompt_data, inp_h),
                 metadata_json=meta,
-                public_decision_label=f"LLM call: {model}",
+                **self.tracer._public_fields(public_decision_label=f"LLM call: {model}"),
             )
             self.run_decisions[str(run_id)] = dec.get("event_hash")
         except Exception as e:
@@ -448,7 +458,7 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                     "run_id": str(run_id),
                     "parent_run_id": str(parent_run_id) if parent_run_id else None,
                 },
-                public_decision_label=f"Tool call: {name}",
+                **self.tracer._public_fields(public_decision_label=f"Tool call: {name}"),
             )
             self.run_decisions[str(run_id)] = dec.get("event_hash")
         except Exception as e:
@@ -492,7 +502,9 @@ class AudifactCallbackHandler(BaseCallbackHandler):
                     decision_event_hash=dh,
                     outcome_type=f"{kind}_error",
                     outcome_value=0.0,
-                    metadata_json={"error": str(error)[:300]},
+                    metadata_json={
+                        "error": private_error_text(error, self.tracer.include_context, 300),
+                    },
                 )
             except Exception as e:
                 self._note_callback_error(e)
@@ -588,7 +600,9 @@ class AudifactTracer:
         want/need the raw data for audit (e.g. regulated environments with
         non-sensitive graphs). It is OFF by default. Never enable this if your
         application handles PII, secrets, user prompts, or other sensitive data.
-        Full data is NEVER sent unless you explicitly pass include_context=True.
+        Full private data is stored only when you pass include_context=True.
+        Nothing is public unless you turn on include_public_labels or
+        include_public_context. include_context never publishes a public field.
 
     Metadata stored:
     - node_name, run_id, input/output hashes, token_usage, duration, etc.
@@ -621,6 +635,8 @@ class AudifactTracer:
         debug: bool = False,
         agent_name: str = "langgraph",
         include_context: bool = False,
+        include_public_labels: bool | None = None,
+        include_public_context: bool | None = None,
         **client_kwargs: Any,
     ):
         self.log_raw = log_raw
@@ -628,6 +644,11 @@ class AudifactTracer:
         self.agent_name = agent_name
         # log_raw used to be stored and ignored. Do not start storing prompts for old callers.
         self.include_context = include_context
+        self.include_public_labels, self.include_public_context = resolve_public_flags(
+            client,
+            include_public_labels,
+            include_public_context,
+        )
         if log_raw:
             warn_once(
                 self,
@@ -680,7 +701,7 @@ class AudifactTracer:
         base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
 
         try:
-            c = AudifactClient(
+            c = open_tracer_client(AudifactClient, self,
                 private_key_b64=pk,
                 base_url=base_url,
                 api_key=api_key,
@@ -736,7 +757,7 @@ class AudifactTracer:
         api_key = kwargs.get("api_key") or os.getenv("AUDIFACT_API_KEY") or os.getenv("API_KEY")
 
         try:
-            c = AudifactClient(
+            c = open_tracer_client(AudifactClient, self,
                 private_key_b64=pk,
                 base_url=base_url,
                 api_key=api_key,
@@ -771,12 +792,15 @@ class AudifactTracer:
     def _hash(self, obj: Any) -> Optional[str]:
         return _hash(obj)
 
+    def _public_fields(self, **fields: Any) -> dict:
+        return tracer_public_fields(self, **fields)
+
     def wrap(self, target: Any) -> Any:
         """Wrap a StateGraph builder or compiled Pregel/Runnable."""
         if not LANGCHAIN_AVAILABLE:
             raise ImportError(
                 "LangGraph/LangChain not installed. "
-                "pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.5.3[langgraph]'"
+                "pip install 'git+https://github.com/audifact/audifact-sdk.git@v0.6.0[langgraph]'"
             )
 
         # Support wrapping before compile

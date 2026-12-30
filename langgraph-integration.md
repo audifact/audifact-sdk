@@ -5,7 +5,7 @@ Audifact provides first-class tracing for LangGraph agents with cryptographic au
 ## Quick Start
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[langgraph]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[langgraph]"
 ```
 
 ```python

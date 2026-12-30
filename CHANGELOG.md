@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 - 2026-12-30
+
+### Breaking
+
+- Framework tracers publish nothing unless you turn it on. `include_public_labels` and `include_public_context` default to off on `AudifactClient` and on every tracer (LangChain, LlamaIndex, LangGraph, CrewAI, AutoGen, and AG2). Omit them on a tracer to inherit the client. An explicit false stays off.
+- `include_public_labels` publishes decision and outcome labels, values, and types. `include_public_context` publishes `public_context_json` and `public_output_json`. The two flags are independent.
+- `include_context` stores private context and output only. It never publishes a public field.
+- With `include_context` left off, decision values and labels are structure and hashes. CrewAI task descriptions stay out of metadata. Error metadata records the exception type, not the message.
+- Direct `log_decision` and `log_outcome` calls are unchanged. Public fields you pass yourself are still stored.
+
 ## 0.5.3 - 2026-12-29
 
 ### Added

@@ -1,4 +1,4 @@
-__version__ = "0.5.3"
+__version__ = "0.6.0"
 
 import base64
 import logging
@@ -27,6 +27,89 @@ DEFAULT_SITE_URL = "https://audifact.io"
 
 _warn_lock = threading.Lock()
 _logger = logging.getLogger("audifact.client")
+
+
+_PUBLIC_LABEL_KEYS = (
+    "public_decision_type",
+    "public_decision_value",
+    "public_decision_label",
+    "public_outcome_type",
+    "public_outcome_value",
+    "public_outcome_label",
+)
+_PUBLIC_CONTEXT_KEYS = (
+    "public_context_json",
+    "public_output_json",
+)
+
+
+def resolve_public_flags(
+    client: Any,
+    include_public_labels: bool | None,
+    include_public_context: bool | None,
+) -> tuple[bool, bool]:
+    """Effective public flags for a tracer.
+
+    None inherits the client setting. A client without the attributes is off.
+    An explicit False stays off even when the client opted in.
+    """
+    if include_public_labels is None:
+        include_public_labels = bool(getattr(client, "include_public_labels", False))
+    if include_public_context is None:
+        include_public_context = bool(getattr(client, "include_public_context", False))
+    return bool(include_public_labels), bool(include_public_context)
+
+
+def public_event_fields(
+    *,
+    include_public_labels: bool,
+    include_public_context: bool,
+    **fields: Any,
+) -> dict[str, Any]:
+    """Keep only the public_* fields the flags allow. Omit the rest."""
+    kept: dict[str, Any] = {}
+    if include_public_labels:
+        for key in _PUBLIC_LABEL_KEYS:
+            if key in fields and fields[key] is not None:
+                kept[key] = fields[key]
+    if include_public_context:
+        for key in _PUBLIC_CONTEXT_KEYS:
+            if key in fields and fields[key] is not None:
+                kept[key] = fields[key]
+    return kept
+
+
+def tracer_public_fields(tracer: Any, **fields: Any) -> dict[str, Any]:
+    """Public fields for one tracer event. Both flags default off."""
+    return public_event_fields(
+        include_public_labels=bool(getattr(tracer, "include_public_labels", False)),
+        include_public_context=bool(getattr(tracer, "include_public_context", False)),
+        **fields,
+    )
+
+
+def private_error_text(exc: BaseException, include_context: bool, limit: int = 300) -> str:
+    """Exception type only, unless include_context stores the message."""
+    if include_context:
+        return str(exc)[:limit]
+    return type(exc).__name__
+
+
+def open_tracer_client(client_cls, owner: Any, **kwargs: Any):
+    """Build a tracer client and copy the owner's public-field flags onto it.
+
+    ``client_cls`` is the tracer module's ``AudifactClient`` name so tests can
+    replace that name.
+    """
+    kwargs.setdefault(
+        "include_public_labels",
+        bool(getattr(owner, "include_public_labels", False)),
+    )
+    kwargs.setdefault(
+        "include_public_context",
+        bool(getattr(owner, "include_public_context", False)),
+    )
+    return client_cls(**kwargs)
 
 
 def resolve_base_url(base_url: str | None = None) -> str:
@@ -135,6 +218,13 @@ class AudifactClient:
     - submit events
     - retry when appropriate
     - log what it's doing (debug visibility)
+
+    Public proof fields are off unless you opt in. ``include_public_labels``
+    publishes decision and outcome labels, values, and types.
+    ``include_public_context`` publishes ``public_context_json`` and
+    ``public_output_json``. Tracers inherit these defaults. Nothing is public
+    unless you turn a flag on. Passing public fields yourself to
+    ``log_decision`` or ``log_outcome`` is unchanged.
     """
 
     RETRYABLE_CODES = {
@@ -157,6 +247,8 @@ class AudifactClient:
         default_organization_id: str | None = None,
         keep_signed_bodies: bool = False,
         signed_body_path: str | Path | None = None,
+        include_public_labels: bool = False,
+        include_public_context: bool = False,
     ):
         self.base_url = resolve_base_url(base_url)
         self.timeout = timeout
@@ -164,6 +256,8 @@ class AudifactClient:
         self.default_organization_id = default_organization_id
         self.keep_signed_bodies = bool(keep_signed_bodies)
         self.signed_body_path = signed_body_path
+        self.include_public_labels = bool(include_public_labels)
+        self.include_public_context = bool(include_public_context)
         self._signed_body_store: SignedBodyStore | None = None
 
         self.signing_key = SigningKey(base64.b64decode(private_key_b64))

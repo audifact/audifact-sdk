@@ -12,17 +12,17 @@ Official Python SDK for [Audifact](https://github.com/audifact/audifact) - sign 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0"
 ```
 
 The package is not on PyPI. Optional framework extras use the same git URL:
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[langgraph]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[crewai]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[autogen]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[langchain]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[llamaindex]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[langgraph]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[crewai]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[autogen]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[langchain]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[llamaindex]"
 ```
 
 Signing keys are written under `.audifact/` (or `~/.audifact/` when that directory is not in the working directory). Never commit `.audifact/`.
@@ -114,7 +114,7 @@ Authenticate with `X-API-Key`. Core tools: `log_decision`, `log_outcome`, `get_p
 ## LangGraph
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[langgraph]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[langgraph]"
 ```
 
 ```python
@@ -137,14 +137,14 @@ result = traced_app.invoke({"input": "..."})
 - Signing keypair is auto-generated and persisted per `agent_name`.
 - Advanced: `AudifactTracer(client=AudifactClient(...))` is also supported.
 
-Logged automatically: graph runs, node execution, LLM calls, tool calls, and human interrupts. Privacy by default - only hashes of prompts/outputs are stored unless you pass `include_context=True`.
+Logged automatically: graph runs, node execution, LLM calls, tool calls, and human interrupts. Nothing is public unless you turn it on. `include_public_labels` publishes labels. `include_public_context` publishes public JSON. `include_context=True` stores private prompts and outputs and never publishes them. With `include_context` left off, events keep structure and hashes.
 
 See `examples/frameworks/langgraph_financial_decision_agent.py` and [langgraph-integration.md](langgraph-integration.md).
 
 ## CrewAI
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[crewai]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[crewai]"
 ```
 
 ```python
@@ -165,7 +165,7 @@ See `examples/frameworks/crewai_research_crew.py`.
 ## AutoGen
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[autogen]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[autogen]"
 ```
 
 ```python
@@ -187,8 +187,8 @@ Modern AG2 / `autogen-agentchat` style: `from audifact.autogen import AudifactTr
 ## LangChain & LlamaIndex
 
 ```bash
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[langchain]"
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[llamaindex]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[langchain]"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[llamaindex]"
 ```
 
 Examples under `examples/frameworks/`:

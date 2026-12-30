@@ -39,7 +39,7 @@ def _clear_url_env(monkeypatch):
 
 
 class _RecordingClient:
-    def __init__(self, private_key_b64, base_url=None, api_key=None, debug=False):
+    def __init__(self, private_key_b64, base_url=None, api_key=None, debug=False, **kwargs):
         self.base_url = base_url
         self.public_key = "pub-from-client"
         self.session = type("S", (), {"headers": {}})()
@@ -176,7 +176,7 @@ def test_langgraph_ensure_agent_failure_keeps_client_and_hides_private_key(monke
         return {"private_key": private, "public_key": public}, True, keys_path
 
     class _BoomClient:
-        def __init__(self, private_key_b64, base_url=None, api_key=None, debug=False):
+        def __init__(self, private_key_b64, base_url=None, api_key=None, debug=False, **kwargs):
             self.base_url = base_url
             self.public_key = public
             self.session = type("S", (), {"headers": {}})()

@@ -27,7 +27,11 @@ from audifact.client import (
     AudifactClient,
     AudifactError,
     log_tracer,
+    open_tracer_client,
+    private_error_text,
     resolve_base_url,
+    resolve_public_flags,
+    tracer_public_fields,
     warn_missing_client,
     warn_send_failure,
 )
@@ -144,7 +148,9 @@ class AudifactTracer:
         want/need the raw data for audit (e.g. regulated environments with
         non-sensitive graphs). It is OFF by default. Never enable this if your
         application handles PII, secrets, user prompts, or other sensitive data.
-        Full data is NEVER sent unless you explicitly pass include_context=True.
+        Full private data is stored only when you pass include_context=True.
+        Nothing is public unless you turn on include_public_labels or
+        include_public_context. include_context never publishes a public field.
 
     The adapter will:
     - Auto-generate a stable signing keypair (saved locally) if needed
@@ -169,11 +175,18 @@ class AudifactTracer:
         debug: bool = False,
         agent_name: str = "crewai",
         include_context: bool = False,
+        include_public_labels: bool | None = None,
+        include_public_context: bool | None = None,
         **client_kwargs: Any,
     ):
         self.debug = debug
         self.agent_name = agent_name or "crewai"
         self.include_context = include_context
+        self.include_public_labels, self.include_public_context = resolve_public_flags(
+            client,
+            include_public_labels,
+            include_public_context,
+        )
 
         if client is not None:
             self.client = client
@@ -219,7 +232,7 @@ class AudifactTracer:
         base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
 
         try:
-            c = AudifactClient(
+            c = open_tracer_client(AudifactClient, self,
                 private_key_b64=pk,
                 base_url=base_url,
                 api_key=api_key,
@@ -255,7 +268,7 @@ class AudifactTracer:
             # Resilient fallback: always provide a client when api_key is given.
             # Do not let org resolution kill tracing. Server can resolve org from X-API-Key.
             try:
-                c = AudifactClient(
+                c = open_tracer_client(AudifactClient, self,
                     private_key_b64=pk,
                     base_url=base_url,
                     api_key=None,   # prevent internal get_or_create_org
@@ -286,7 +299,7 @@ class AudifactTracer:
         api_key = kwargs.get("api_key") or os.getenv("AUDIFACT_API_KEY") or os.getenv("API_KEY")
 
         try:
-            c = AudifactClient(
+            c = open_tracer_client(AudifactClient, self,
                 private_key_b64=pk,
                 base_url=base_url,
                 api_key=api_key,
@@ -303,7 +316,7 @@ class AudifactTracer:
                 self._log(f"could not build client: {e}")
             # resilient
             try:
-                c = AudifactClient(
+                c = open_tracer_client(AudifactClient, self,
                     private_key_b64=pk,
                     base_url=base_url,
                     api_key=None,
@@ -389,7 +402,8 @@ class AudifactTracer:
 
         Default (safe): only the hash.
         When include_context=True: include the full input data (plus hash).
-        This is opt-in only; raw/sensitive data is never sent unless explicitly enabled.
+        This is private context only. Public fields stay off unless
+        include_public_labels or include_public_context is on.
         """
         if self.include_context and raw_input is not None:
             cj = {"input": raw_input}
@@ -403,6 +417,9 @@ class AudifactTracer:
         See _build_outcome_metadata for current usage.
         """
         return dict(base) if base else {}
+
+    def _public_fields(self, **fields: Any) -> dict:
+        return tracer_public_fields(self, **fields)
 
     def wrap(self, crew: Any) -> Any:
         """Wrap a Crew (or crew-like object) with safe tracing."""
@@ -440,7 +457,6 @@ class AudifactTracer:
                 dec = client.log_decision(
                     decision_type="crew_run",
                     decision_value=tracer.agent_name,
-                    public_decision_label=f"Crew run started: {tracer.agent_name}",
                     context_json=tracer._build_context_json(crew_input),
                     metadata_json={
                         "run_id": run_id,
@@ -448,6 +464,9 @@ class AudifactTracer:
                         "num_tasks": len(getattr(crew, "tasks", []) or []),
                         "num_agents": len(getattr(crew, "agents", []) or []),
                     },
+                    **tracer._public_fields(
+                        public_decision_label=f"Crew run started: {tracer.agent_name}",
+                    ),
                 )
                 root_dh = dec.get("event_hash")
             except Exception as e:
@@ -525,9 +544,11 @@ class AudifactTracer:
                         dec = self._client.log_decision(
                             decision_type="agent_execution",
                             decision_value=role,
-                            public_decision_label=f"Agent executing: {role}",
                             context_json=self._tracer._build_context_json(agent_input, inp_h),
                             metadata_json=meta,
+                            **self._tracer._public_fields(
+                                public_decision_label=f"Agent executing: {role}",
+                            ),
                         )
                         dh = dec.get("event_hash")
                     except Exception as e:
@@ -570,7 +591,7 @@ class AudifactTracer:
                                     metadata_json={
                                         "run_id": self._run_id,
                                         "agent_role": role,
-                                        "error": str(exc)[:500],
+                                        "error": private_error_text(exc, self._tracer.include_context, 500),
                                         "duration_ms": dur,
                                     },
                                 )
@@ -615,7 +636,10 @@ class AudifactTracer:
                 def execute_sync(self, agent=None, context=None, tools=None):
                     task_start = time.time()
                     task_id = str(getattr(self._real, "id", id(self._real)))
-                    task_name = getattr(self._real, "name", None) or (getattr(self._real, "description", "") or "task")[:80]
+                    named = getattr(self._real, "name", None)
+                    description = getattr(self._real, "description", "") or ""
+                    public_task_name = named or (description[:80] if description else "task")
+                    task_name = public_task_name if self._tracer.include_context else (named or "task")
                     agent_role = "unknown"
                     try:
                         ag = agent or getattr(self._real, "agent", None)
@@ -631,16 +655,19 @@ class AudifactTracer:
                             "run_id": self._run_id,
                             "task_id": task_id,
                             "agent_role": agent_role,
-                            "description": getattr(self._real, "description", "")[:300],
                             "parent_decision_hash": self._get_parent(),
                             "parent_event_hash": self._get_parent(),
                         }
+                        if self._tracer.include_context and description:
+                            meta["description"] = description[:300]
                         dec = self._client.log_decision(
                             decision_type="task_execution",
                             decision_value=task_name,
-                            public_decision_label=f"Task: {task_name}",
                             context_json=self._tracer._build_context_json(context, inp_h),
                             metadata_json=meta,
+                            **self._tracer._public_fields(
+                                public_decision_label=f"Task: {public_task_name}",
+                            ),
                         )
                         dh = dec.get("event_hash")
                     except Exception as e:
@@ -683,7 +710,7 @@ class AudifactTracer:
                                     metadata_json={
                                         "run_id": self._run_id,
                                         "task_id": task_id,
-                                        "error": str(exc)[:500],
+                                        "error": private_error_text(exc, self._tracer.include_context, 500),
                                         "duration_ms": dur,
                                     },
                                 )
@@ -758,7 +785,7 @@ class AudifactTracer:
                             metadata_json={
                                 "run_id": run_id,
                                 "duration_ms": dur,
-                                "error": str(exc)[:500],
+                                "error": private_error_text(exc, tracer.include_context, 500),
                             },
                         )
                     except Exception as e:

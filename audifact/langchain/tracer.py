@@ -12,8 +12,9 @@ Traces:
 Key features:
 - wrap() for Runnable chains, AgentExecutor-like agents, Retrievers, legacy .run()/.invoke()
 - include_context=True captures inputs, documents, tool outputs in private context_json / output_json
-- Always sets public_* mirrors for proof/explorer: labels + small public_context_json / public_output_json
-  (previews only - not full private blobs)
+- Nothing is public unless you opt in. include_public_labels publishes decision and
+  outcome labels, values, and types. include_public_context publishes
+  public_context_json and public_output_json. include_context never publishes.
 - Graceful: never breaks user code; langchain-core imported lazily in wrap()
 """
 import hashlib
@@ -30,7 +31,11 @@ from audifact.client import (
     AudifactClient,
     acquire_client,
     log_tracer,
+    open_tracer_client,
+    private_error_text,
     resolve_base_url,
+    resolve_public_flags,
+    tracer_public_fields,
     warn_send_failure,
 )
 
@@ -230,6 +235,17 @@ def _make_decision_public_label(
     return _short_summary(head, _PUBLIC_LABEL_MAX)
 
 
+def _structural_decision_label(name: str, kind: str) -> str:
+    """Decision label with no input text."""
+    if kind == "agent":
+        head = f"Agent run · {name}"
+    elif kind == "retriever":
+        head = f"Retrieve · {name}"
+    else:
+        head = f"Chain run · {name}"
+    return _short_summary(head, _PUBLIC_LABEL_MAX)
+
+
 def _make_outcome_public_label(output: Any, outcome_type: str = "chain_response") -> str:
     label = _OUTCOME_LABELS.get(outcome_type, "Result")
     budget = _PUBLIC_LABEL_MAX - len(label) - 2  # ": "
@@ -277,7 +293,7 @@ def _public_context_json(
     inp: Any,
     run_id: str,
 ) -> dict:
-    """Safe public structured context for proof pages (not full private context)."""
+    """Preview context. Attached only when include_public_context is on."""
     preview = _short_summary(_input_preview(inp, 200), 200)
     data: dict = {
         "framework": "langchain",
@@ -292,7 +308,7 @@ def _public_context_json(
 
 
 def _public_output_json(output: dict, outcome_type: str) -> dict:
-    """Safe public structured output for proof pages (previews / counts only)."""
+    """Preview output. Attached only when include_public_context is on."""
     data: dict = {
         "framework": "langchain",
         "outcome_type": outcome_type,
@@ -481,11 +497,18 @@ class AudifactLangChainTracer:
         debug: bool = False,
         agent_name: str = "langchain",
         include_context: bool = False,
+        include_public_labels: bool | None = None,
+        include_public_context: bool | None = None,
         **client_kwargs: Any,
     ):
         self.debug = debug
         self.agent_name = agent_name or "langchain"
         self.include_context = include_context
+        self.include_public_labels, self.include_public_context = resolve_public_flags(
+            client,
+            include_public_labels,
+            include_public_context,
+        )
 
         if client is not None:
             self.client = client
@@ -527,7 +550,9 @@ class AudifactLangChainTracer:
         base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
 
         try:
-            c = AudifactClient(
+            c = open_tracer_client(
+                AudifactClient,
+                self,
                 private_key_b64=pk,
                 base_url=base_url,
                 api_key=api_key,
@@ -552,7 +577,9 @@ class AudifactLangChainTracer:
             if self.debug:
                 self._log(f"client setup failed: {e}")
             try:
-                c = AudifactClient(
+                c = open_tracer_client(
+                    AudifactClient,
+                    self,
                     private_key_b64=pk,
                     base_url=base_url,
                     api_key=None,
@@ -580,7 +607,7 @@ class AudifactLangChainTracer:
         base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
         api_key = kwargs.get("api_key") or os.getenv("AUDIFACT_API_KEY") or os.getenv("API_KEY")
         try:
-            c = AudifactClient(private_key_b64=pk, base_url=base_url, api_key=api_key, debug=self.debug)
+            c = open_tracer_client(AudifactClient, self, private_key_b64=pk, base_url=base_url, api_key=api_key, debug=self.debug)
             if self.agent_name:
                 try:
                     c.ensure_agent(self.agent_name)
@@ -601,6 +628,9 @@ class AudifactLangChainTracer:
 
     def _hash(self, obj: Any, length: int = 16) -> Optional[str]:
         return _hash(obj, length)
+
+    def _public_fields(self, **fields: Any) -> dict:
+        return tracer_public_fields(self, **fields)
 
     def wrap(self, target: Any) -> Any:
         if target is None:
@@ -644,12 +674,19 @@ class _TraceMixin:
             inp_h,
         )
         try:
-            pub_label = _make_decision_public_label(
+            preview_label = _make_decision_public_label(
                 name=self._name,
                 kind=self._kind,
                 inp=inp,
             )
-            dec_val = self._name if dec_type == "agent_execution" else _input_preview(inp, 140)
+            structural_label = _structural_decision_label(self._name, self._kind)
+            preview_val = self._name if dec_type == "agent_execution" else _input_preview(inp, 140)
+            if self._tracer.include_context:
+                dec_val = preview_val
+                decision_label = preview_label
+            else:
+                dec_val = self._name
+                decision_label = structural_label
             meta = _to_jsonable({
                 "run_id": run_id,
                 "target_type": str(type(self._inner)),
@@ -665,13 +702,15 @@ class _TraceMixin:
             dec = client.log_decision(
                 decision_type=dec_type,
                 decision_value=dec_val[:140] if dec_val else self._name,
-                decision_label=pub_label,
-                public_decision_type=dec_type,
-                public_decision_value=(dec_val[:200] if dec_val else self._name),
-                public_decision_label=pub_label,
-                public_context_json=pub_ctx,
+                decision_label=decision_label,
                 context_json=cjson,
                 metadata_json=meta,
+                **self._tracer._public_fields(
+                    public_decision_type=dec_type,
+                    public_decision_value=(preview_val[:200] if preview_val else self._name),
+                    public_decision_label=preview_label,
+                    public_context_json=pub_ctx,
+                ),
             )
             dh = dec.get("event_hash")
             if self._tracer.debug:
@@ -696,7 +735,9 @@ class _TraceMixin:
         dur = round((time.time() - start) * 1000)
         output = _extract_output(result, self._tracer.include_context)
         try:
-            pub_label = _make_outcome_public_label(output, outcome_type=out_type)
+            preview_label = _make_outcome_public_label(output, outcome_type=out_type)
+            structural_label = _OUTCOME_LABELS.get(out_type, "Result")
+            outcome_label = preview_label if self._tracer.include_context else structural_label
             # Private full blob when include_context
             out_json = _to_jsonable(output) if self._tracer.include_context else None
             pub_out = _public_output_json(
@@ -718,13 +759,15 @@ class _TraceMixin:
                 decision_event_hash=dh,
                 outcome_type=out_type,
                 outcome_value=1.0,
-                outcome_label=pub_label,
-                public_outcome_type=out_type,
-                public_outcome_value=1.0,
-                public_outcome_label=pub_label,
-                public_output_json=pub_out,
+                outcome_label=outcome_label,
                 metadata_json=_to_jsonable(meta),
                 output_json=out_json,
+                **self._tracer._public_fields(
+                    public_outcome_type=out_type,
+                    public_outcome_value=1.0,
+                    public_outcome_label=preview_label,
+                    public_output_json=pub_out,
+                ),
             )
             if self._tracer.debug:
                 self._tracer._log(f"[LangChain] {out_type} dh={dh}")
@@ -740,7 +783,10 @@ class _TraceMixin:
                 decision_event_hash=dh,
                 outcome_type=err_type or default_err,
                 outcome_value=0.0,
-                metadata_json=_to_jsonable({"run_id": run_id, "error": str(exc)[:300]}),
+                metadata_json=_to_jsonable({
+                    "run_id": run_id,
+                    "error": private_error_text(exc, self._tracer.include_context, 300),
+                }),
             )
         except Exception as e:
             warn_send_failure(self._tracer, "[AudifactLangChain]", e)

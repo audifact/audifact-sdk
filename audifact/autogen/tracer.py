@@ -28,7 +28,11 @@ from audifact.client import (
     AudifactError,
     acquire_client,
     log_tracer,
+    open_tracer_client,
+    private_error_text,
     resolve_base_url,
+    resolve_public_flags,
+    tracer_public_fields,
     warn_send_failure,
 )
 
@@ -155,11 +159,18 @@ class AudifactTracer:
         debug: bool = False,
         agent_name: str = "autogen",
         include_context: bool = False,
+        include_public_labels: bool | None = None,
+        include_public_context: bool | None = None,
         **client_kwargs: Any,
     ):
         self.debug = debug
         self.agent_name = agent_name or "autogen"
         self.include_context = include_context
+        self.include_public_labels, self.include_public_context = resolve_public_flags(
+            client,
+            include_public_labels,
+            include_public_context,
+        )
 
         if client is not None:
             self.client = client
@@ -205,7 +216,7 @@ class AudifactTracer:
         base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
 
         try:
-            c = AudifactClient(
+            c = open_tracer_client(AudifactClient, self,
                 private_key_b64=pk,
                 base_url=base_url,
                 api_key=api_key,
@@ -238,7 +249,7 @@ class AudifactTracer:
                 self._log(f"client setup failed: {e}")
             # resilient
             try:
-                c = AudifactClient(
+                c = open_tracer_client(AudifactClient, self,
                     private_key_b64=pk,
                     base_url=base_url,
                     api_key=None,
@@ -264,7 +275,7 @@ class AudifactTracer:
         api_key = kwargs.get("api_key") or os.getenv("AUDIFACT_API_KEY") or os.getenv("API_KEY")
 
         try:
-            c = AudifactClient(
+            c = open_tracer_client(AudifactClient, self,
                 private_key_b64=pk,
                 base_url=base_url,
                 api_key=api_key,
@@ -280,7 +291,7 @@ class AudifactTracer:
             if self.debug:
                 self._log(f"could not build client: {e}")
             try:
-                c = AudifactClient(
+                c = open_tracer_client(AudifactClient, self,
                     private_key_b64=pk,
                     base_url=base_url,
                     api_key=None,
@@ -333,6 +344,9 @@ class AudifactTracer:
         via output_json= when include_context=True.
         """
         return dict(base) if base else {}
+
+    def _public_fields(self, **fields: Any) -> dict:
+        return tracer_public_fields(self, **fields)
 
     def wrap(self, target: Any) -> Any:
         """Wrap an AutoGen GroupChatManager (primary) or AssistantAgent."""
@@ -448,13 +462,15 @@ class _AudifactWrappedManager:
                         dec = c.log_decision(
                             decision_type="agent_execution",
                             decision_value=agent_name,
-                            public_decision_label=f"Agent speaking: {agent_name}",
                             context_json=context_json,
                             metadata_json={
                                 "run_id": getattr(wr, "_run_id", None),
                                 "agent_name": agent_name,
                                 "parent_decision_hash": getattr(wr, "_root_dh", None),
                             },
+                            **tr._public_fields(
+                                public_decision_label=f"Agent speaking: {agent_name}",
+                            ),
                         )
                         dh = dec.get("event_hash")
                         if tr.debug:
@@ -490,7 +506,11 @@ class _AudifactWrappedManager:
                                     decision_event_hash=dh,
                                     outcome_type="agent_error",
                                     outcome_value=0.0,
-                                    metadata_json={"run_id": getattr(wr, "_run_id", None), "agent_name": agent_name, "error": str(exc)[:300]},
+                                    metadata_json={
+                                        "run_id": getattr(wr, "_run_id", None),
+                                        "agent_name": agent_name,
+                                        "error": private_error_text(exc, tr.include_context, 300),
+                                    },
                                 )
                             except Exception as e:
                                 warn_send_failure(tr, "[AudifactAutoGen]", e)
@@ -527,12 +547,14 @@ class _AudifactWrappedManager:
                             dec = client.log_decision(
                                 decision_type="group_chat_start",
                                 decision_value=wrapper._tracer.agent_name,
-                                public_decision_label=f"Group chat started: {wrapper._tracer.agent_name}",
                                 context_json=built_ctx,
                                 metadata_json={
                                     "run_id": wrapper._run_id,
                                     "agent_name": wrapper._tracer.agent_name,
                                 },
+                                **wrapper._tracer._public_fields(
+                                    public_decision_label=f"Group chat started: {wrapper._tracer.agent_name}",
+                                ),
                             )
                             wrapper._root_dh = dec.get("event_hash")
                             hval = inp_h or "none"
@@ -606,7 +628,10 @@ class _AudifactWrappedManager:
                                         decision_event_hash=wrapper._root_dh,
                                         outcome_type="group_chat_error",
                                         outcome_value=0.0,
-                                        metadata_json={"run_id": wrapper._run_id, "error": str(exc)[:300]},
+                                        metadata_json={
+                                            "run_id": wrapper._run_id,
+                                            "error": private_error_text(exc, wrapper._tracer.include_context, 300),
+                                        },
                                     )
                             except Exception as e:
                                 warn_send_failure(wrapper._tracer, "[AudifactAutoGen]", e)
@@ -632,12 +657,14 @@ class _AudifactWrappedManager:
             dec = client.log_decision(
                 decision_type="group_chat_start",
                 decision_value=self._tracer.agent_name,
-                public_decision_label=f"Group chat started (direct): {self._tracer.agent_name}",
                 context_json=built_ctx,
                 metadata_json={
                     "run_id": self._run_id,
                     "agent_name": self._tracer.agent_name,
                 },
+                **self._tracer._public_fields(
+                    public_decision_label=f"Group chat started (direct): {self._tracer.agent_name}",
+                ),
             )
             self._root_dh = dec.get("event_hash")
             hval = inp_h or "none"
@@ -699,7 +726,7 @@ class _AudifactWrappedManager:
                         outcome_value=0.0,
                         metadata_json={
                             "run_id": getattr(self, "_run_id", None),
-                            "error": str(exc)[:300],
+                            "error": private_error_text(exc, self._tracer.include_context, 300),
                         },
                     )
                 except Exception as e:
@@ -753,9 +780,11 @@ class _AudifactWrappedAgent:
             dec = client.log_decision(
                 decision_type="agent_execution",
                 decision_value=getattr(self._inner, "name", "agent"),
-                public_decision_label=f"Agent (standalone) reply",
                 context_json=cjson,
                 metadata_json={"run_id": run_id, "agent_name": getattr(self._inner, "name", "")},
+                **self._tracer._public_fields(
+                    public_decision_label="Agent (standalone) reply",
+                ),
             )
             dh = dec.get("event_hash")
             if self._tracer.debug:
@@ -792,7 +821,9 @@ class _AudifactWrappedAgent:
                         decision_event_hash=dh,
                         outcome_type="agent_error",
                         outcome_value=0.0,
-                        metadata_json={"error": str(exc)[:300]},
+                        metadata_json={
+                            "error": private_error_text(exc, self._tracer.include_context, 300),
+                        },
                     )
                 except Exception as e:
                     warn_send_failure(self._tracer, "[AudifactAutoGen]", e)

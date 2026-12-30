@@ -6,8 +6,8 @@ Demonstrates:
 - Wrapping LCEL / Runnable chains (chain_execution + chain_response)
 - Wrapping tool-using agents (agent_execution + agent_response + tool_calls)
 - Structured Pydantic outputs in output_json
-- include_context=True for inputs, documents, and tool observations
-- public_decision_label / public_outcome_label (SDK 0.5.0) for explorer + proofs
+- include_context=True for private inputs, documents, and tool observations
+- include_public_labels and include_public_context stay off. Nothing is public unless you turn them on.
 
 Uses duck-typed stand-ins so it runs without a real LLM.
 Submits real signed events when AUDIFACT_API_KEY is set.
@@ -179,6 +179,9 @@ def _public_base() -> str:
 def _build_tracer() -> tuple[AudifactLangChainTracer, Any, bool]:
     demo = _is_demo_mode()
     include_context = True
+    # Nothing is public unless you turn a public flag on.
+    include_public_labels = False
+    include_public_context = False
 
     if demo:
         print("DEMO MODE - no events written to the ledger.")
@@ -189,6 +192,8 @@ def _build_tracer() -> tuple[AudifactLangChainTracer, Any, bool]:
             debug=True,
             agent_name=AGENT_NAME,
             include_context=include_context,
+            include_public_labels=include_public_labels,
+            include_public_context=include_public_context,
         )
         return tracer, collector, True
 
@@ -200,6 +205,8 @@ def _build_tracer() -> tuple[AudifactLangChainTracer, Any, bool]:
         debug=True,
         agent_name=AGENT_NAME,
         include_context=include_context,
+        include_public_labels=include_public_labels,
+        include_public_context=include_public_context,
     )
     recorder = EventRecorder(tracer.client)
     tracer.client = recorder

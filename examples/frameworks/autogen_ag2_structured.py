@@ -17,7 +17,7 @@ Differences from the stable older tracer (pyautogen 0.5.x classic):
 - Reasoning is explicitly captured alongside the final structured payload
 
 Install (modern stack):
-    pip install "autogen-agentchat>=0.7" "autogen-ext[openai]>=0.7" "git+https://github.com/audifact/audifact-sdk.git@v0.5.3[autogen]"
+    pip install "autogen-agentchat>=0.7" "autogen-ext[openai]>=0.7" "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[autogen]"
 
 Run:
     OPENAI_API_KEY=sk-... AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE
@@ -87,7 +87,9 @@ async def main():
         api_key=os.getenv("AUDIFACT_API_KEY", "af_YOUR_API_KEY_HERE"),
         debug=True,
         agent_name="ag2-modern-structured",
-        include_context=True,   # set False for privacy/lite mode (hashes only)
+        include_context=True,   # private context only. Nothing is public unless you turn it on.
+        include_public_labels=False,
+        include_public_context=False,
     )
 
     # Wrap the agents (drop-in replacement)

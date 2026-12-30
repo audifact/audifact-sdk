@@ -59,7 +59,11 @@ from audifact.client import (
     AudifactError,
     acquire_client,
     log_tracer,
+    open_tracer_client,
+    private_error_text,
     resolve_base_url,
+    resolve_public_flags,
+    tracer_public_fields,
     warn_send_failure,
 )
 
@@ -256,11 +260,18 @@ class AudifactTracerAG2:
         debug: bool = False,
         agent_name: str = "autogen-ag2",
         include_context: bool = False,
+        include_public_labels: bool | None = None,
+        include_public_context: bool | None = None,
         **client_kwargs: Any,
     ):
         self.debug = debug
         self.agent_name = agent_name or "autogen-ag2"
         self.include_context = include_context
+        self.include_public_labels, self.include_public_context = resolve_public_flags(
+            client,
+            include_public_labels,
+            include_public_context,
+        )
 
         if client is not None:
             self.client = client
@@ -304,7 +315,7 @@ class AudifactTracerAG2:
         base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
 
         try:
-            c = AudifactClient(
+            c = open_tracer_client(AudifactClient, self,
                 private_key_b64=pk,
                 base_url=base_url,
                 api_key=api_key,
@@ -330,7 +341,7 @@ class AudifactTracerAG2:
             if self.debug:
                 self._log(f"client setup failed: {e}")
             try:
-                c = AudifactClient(
+                c = open_tracer_client(AudifactClient, self,
                     private_key_b64=pk,
                     base_url=base_url,
                     api_key=None,
@@ -359,7 +370,7 @@ class AudifactTracerAG2:
         base_url = resolve_base_url(explicit if isinstance(explicit, str) else None)
         api_key = kwargs.get("api_key") or os.getenv("AUDIFACT_API_KEY") or os.getenv("API_KEY")
         try:
-            c = AudifactClient(private_key_b64=pk, base_url=base_url, api_key=api_key, debug=self.debug)
+            c = open_tracer_client(AudifactClient, self,private_key_b64=pk, base_url=base_url, api_key=api_key, debug=self.debug)
             if self.agent_name:
                 try:
                     c.ensure_agent(self.agent_name)
@@ -368,7 +379,7 @@ class AudifactTracerAG2:
             return c
         except Exception:
             try:
-                c = AudifactClient(private_key_b64=pk, base_url=base_url, api_key=None, debug=self.debug)
+                c = open_tracer_client(AudifactClient, self,private_key_b64=pk, base_url=base_url, api_key=None, debug=self.debug)
                 if api_key:
                     c.session.headers["X-API-Key"] = api_key
                 return c
@@ -395,6 +406,9 @@ class AudifactTracerAG2:
 
     def _build_outcome_metadata(self, base: dict) -> dict:
         return dict(base) if base else {}
+
+    def _public_fields(self, **fields: Any) -> dict:
+        return tracer_public_fields(self, **fields)
 
     def wrap(self, target: Any) -> Any:
         """Wrap a modern AssistantAgent or a team containing them."""
@@ -518,15 +532,14 @@ class _AudifactWrappedModernAgent:
         start = time.time()
 
         # Extract context from incoming messages (last few for reasoning trace)
+        preview_input = None
         try:
             effective = list(messages) if messages else []
             mf = len(effective)
             last = effective[-1] if mf else None
             inp_h = self._tracer._hash(last if last is not None else effective)
-            if self._tracer.include_context and mf > 0:
-                raw_input = [_extract_clean_content(m) for m in effective[-3:]]
-            else:
-                raw_input = None
+            preview_input = [_extract_clean_content(m) for m in effective[-3:]] if mf > 0 else None
+            raw_input = preview_input if self._tracer.include_context else None
             cjson = self._tracer._build_context_json(raw_input, inp_h)
         except Exception:
             cjson = {}
@@ -534,16 +547,16 @@ class _AudifactWrappedModernAgent:
 
         dh = None
         try:
-            pub_dec = _make_decision_public_decision(raw_input, self._name)
+            pub_dec = _make_decision_public_decision(preview_input, self._name)
             dec = client.log_decision(
                 decision_type="agent_execution",
                 decision_value=self._name,
-                public_decision_label=pub_dec,
                 context_json=cjson,
                 metadata_json=_to_jsonable({
                     "run_id": run_id,
                     "agent_name": self._name,
                 }),
+                **self._tracer._public_fields(public_decision_label=pub_dec),
             )
             dh = dec.get("event_hash")
             if self._tracer.debug:
@@ -663,7 +676,7 @@ class _AudifactWrappedModernAgent:
                         outcome_value=1.0,
                         metadata_json=meta,
                         output_json=out_json,
-                        public_outcome_label=pub_out,
+                        **self._tracer._public_fields(public_outcome_label=pub_out),
                     )
                     if self._tracer.debug:
                         self._tracer._log(f"[AG2] agent_response for {self._name} (structured={bool(output_json)})")
@@ -678,7 +691,7 @@ class _AudifactWrappedModernAgent:
                     err_meta = _to_jsonable({
                         "run_id": run_id,
                         "agent_name": self._name,
-                        "error": str(exc)[:300],
+                        "error": private_error_text(exc, self._tracer.include_context, 300),
                     })
                     client.log_outcome(
                         decision_event_hash=dh,
@@ -712,28 +725,27 @@ class _AudifactWrappedModernAgent:
             return
         run_id = str(uuid4())
         start = time.time()
+        preview_task = None
         try:
             inp_h = self._tracer._hash(task)
-            if self._tracer.include_context:
-                if isinstance(task, (list, tuple)):
-                    raw_task = [_extract_clean_content(m) for m in task[-3:]]
-                else:
-                    raw_task = task
+            if isinstance(task, (list, tuple)):
+                preview_task = [_extract_clean_content(m) for m in task[-3:]]
             else:
-                raw_task = None
+                preview_task = task
+            raw_task = preview_task if self._tracer.include_context else None
             cjson = self._tracer._build_context_json(raw_task, inp_h)
         except Exception:
             cjson = {}
             inp_h = None
         dh = None
         try:
-            pub_dec = _make_decision_public_decision(raw_task, self._name)
+            pub_dec = _make_decision_public_decision(preview_task, self._name)
             dec = client.log_decision(
                 decision_type="agent_execution",
                 decision_value=self._name,
-                public_decision_label=pub_dec,
                 context_json=cjson,
                 metadata_json=_to_jsonable({"run_id": run_id, "agent_name": self._name}),
+                **self._tracer._public_fields(public_decision_label=pub_dec),
             )
             dh = dec.get("event_hash")
         except Exception as e:
@@ -805,7 +817,7 @@ class _AudifactWrappedModernAgent:
                         outcome_value=1.0,
                         metadata_json=meta,
                         output_json=out_json,
-                        public_outcome_label=pub_out,
+                        **self._tracer._public_fields(public_outcome_label=pub_out),
                     )
                 except Exception as e:
                     self._tracer._log(f"[ERROR] agent_response outcome failed: {e}")
@@ -813,7 +825,11 @@ class _AudifactWrappedModernAgent:
         except Exception as exc:
             if dh:
                 try:
-                    err_meta = _to_jsonable({"run_id": run_id, "agent_name": self._name, "error": str(exc)[:300]})
+                    err_meta = _to_jsonable({
+                        "run_id": run_id,
+                        "agent_name": self._name,
+                        "error": private_error_text(exc, self._tracer.include_context, 300),
+                    })
                     client.log_outcome(
                         decision_event_hash=dh,
                         outcome_type="agent_error",
