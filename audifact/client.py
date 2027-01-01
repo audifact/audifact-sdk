@@ -1,4 +1,4 @@
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 import base64
 import logging
@@ -302,12 +302,19 @@ class AudifactClient:
     """
     Minimal, correct SDK for Audifact event ingestion.
 
+    Managed mode: pass ``api_key`` and no ``private_key_b64``. ``log_decision``
+    and ``log_outcome`` name the agent with ``agent_name`` or ``agent_id``.
+    The server signs with that agent's key over HTTPS.
+
+    Client signed mode: pass ``private_key_b64``. This client signs and posts
+    ``/events``. That path is unchanged.
+
     Pass ``api_key`` for normal use: the server scopes organization from the
     key. Do not send ``organization_id`` on events or agent registration.
 
     Responsibilities:
-    - sign payloads
     - submit events
+    - sign payloads when this client holds the key
     - surface retryable and permanent errors without a hidden retry loop
     - log what it's doing (debug visibility)
 
@@ -331,7 +338,7 @@ class AudifactClient:
 
     def __init__(
         self,
-        private_key_b64: str,
+        private_key_b64: str | None = None,
         base_url: str | None = None,
         timeout: float = 10.0,
         debug: bool = True,
@@ -351,11 +358,20 @@ class AudifactClient:
         self.include_public_labels = bool(include_public_labels)
         self.include_public_context = bool(include_public_context)
         self._signed_body_store: SignedBodyStore | None = None
+        self.managed = private_key_b64 is None
 
-        self.signing_key = SigningKey(base64.b64decode(private_key_b64))
-        self.public_key = base64.b64encode(
-            self.signing_key.verify_key.encode()
-        ).decode()
+        if private_key_b64 is None:
+            if not api_key:
+                raise ValueError(
+                    "Pass api_key for managed mode, or private_key_b64 to sign on this machine."
+                )
+            self.signing_key = None
+            self.public_key = None
+        else:
+            self.signing_key = SigningKey(base64.b64decode(private_key_b64))
+            self.public_key = base64.b64encode(
+                self.signing_key.verify_key.encode()
+            ).decode()
 
         self._agent_id_cache = None
         self._org_cache: Dict[str, str] | None = None
@@ -406,6 +422,11 @@ class AudifactClient:
         return canonical_json(payload)
 
     def _sign(self, body: bytes) -> str:
+        if self.signing_key is None:
+            raise AudifactPermanentError(
+                "CLIENT_KEY_REQUIRED",
+                "This client has no signing key. Use log_decision or log_outcome.",
+            )
         return base64.b64encode(
             self.signing_key.sign(body).signature
         ).decode()
@@ -468,6 +489,37 @@ class AudifactClient:
                     resp.status_code,
                 )
             self._keep_local_copy(body, signature, data)
+            return data
+
+        err = _error_for_response(resp)
+        self._log(f"ERROR {err.code}: {err.message}")
+        raise err
+
+    def _post_unsigned(
+        self,
+        path: str,
+        payload: dict,
+        *,
+        idempotency_key: str | None = None,
+    ) -> Dict[str, Any]:
+        """POST JSON with no client signature. The server signs in managed mode."""
+        url = f"{self.base_url}{path}"
+        body = self._serialize(payload)
+        headers = {"Content-Type": "application/json"}
+        if idempotency_key is not None:
+            headers["Idempotency-Key"] = idempotency_key
+
+        self._log(f"POST {path}")
+        resp = self._request("POST", url, data=body, headers=headers)
+        if resp.ok:
+            try:
+                data = resp.json()
+            except Exception:
+                raise AudifactRetryableError(
+                    "INVALID_RESPONSE",
+                    resp.text or "response was not JSON",
+                    resp.status_code,
+                )
             return data
 
         err = _error_for_response(resp)
@@ -790,7 +842,15 @@ class AudifactClient:
         at most ``max_retries`` attempts, with the existing backoff. Timeouts,
         connection failures, HTTP 5xx, and HTTP 429 are not retried here.
         ``idempotency_key`` is sent as the Idempotency-Key header, not in the body.
+        Managed mode uses ``log_decision`` and ``log_outcome`` instead.
         """
+
+        if self.managed:
+            raise AudifactPermanentError(
+                "CLIENT_KEY_REQUIRED",
+                "submit_event signs on this machine. "
+                "Use log_decision or log_outcome in managed mode.",
+            )
 
         payload = dict(payload)
         payload["agent_public_key"] = self.public_key
@@ -826,6 +886,58 @@ class AudifactClient:
 
                 raise
 
+    def _require_managed_agent(self, payload: dict) -> None:
+        agent_id = payload.get("agent_id")
+        name = payload.get("agent_name") or payload.get("name")
+        if agent_id or (isinstance(name, str) and name.strip()):
+            return
+        raise AudifactPermanentError(
+            "AGENT_NAME_REQUIRED",
+            "Managed mode needs agent_name or agent_id.",
+        )
+
+    def _submit_managed(
+        self,
+        payload: dict,
+        *,
+        retry: bool = False,
+        max_retries: int = 5,
+        backoff_start: float = 0.05,
+        backoff_max: float = 1.0,
+        idempotency_key: str | None = None,
+    ) -> Dict[str, Any]:
+        payload = dict(payload)
+        payload.pop("idempotency_key", None)
+        if self._has_api_key():
+            payload.pop("organization_id", None)
+        self._require_managed_agent(payload)
+
+        attempt = 0
+        backoff = backoff_start
+        while True:
+            attempt += 1
+            try:
+                return self._post_unsigned(
+                    "/events/managed",
+                    payload,
+                    idempotency_key=idempotency_key,
+                )
+            except AudifactError as e:
+                if (
+                    retry
+                    and e.code in self.RETRYABLE_CODES
+                    and attempt < max_retries
+                ):
+                    print(
+                        f"[RETRY] attempt={attempt} code={e.code} "
+                        f"sleep={backoff:.3f}s",
+                        flush=True,
+                    )
+                    time.sleep(backoff)
+                    backoff = min(backoff * 2, backoff_max)
+                    continue
+                raise
+
     def log_decision(
         self,
         *,
@@ -839,9 +951,11 @@ class AudifactClient:
         retry: bool = False,
         **kwargs,
     ):
-        """Log a decision event to the ledger (signed POST /events).
+        """Log a decision event.
 
-        With ``api_key``, omit ``organization_id`` - the server sets it from the key.
+        Managed mode posts ``/events/managed`` and names the agent with
+        ``agent_name`` or ``agent_id``. Client signed mode posts ``/events``.
+        With ``api_key``, omit ``organization_id``. The server sets it from the key.
         ``idempotency_key`` is the Idempotency-Key header. A resend of the same
         body returns the stored receipt. ``retry`` defaults to false.
         """
@@ -861,6 +975,13 @@ class AudifactClient:
         # Never let kwargs re-introduce org when using an API key.
         if self._has_api_key():
             payload.pop("organization_id", None)
+
+        if self.managed:
+            return self._submit_managed(
+                payload,
+                retry=retry,
+                idempotency_key=idempotency_key,
+            )
 
         self._ensure_agent_for_submit()
         return self.submit_event(
@@ -884,11 +1005,13 @@ class AudifactClient:
         retry: bool = False,
         **kwargs,
     ):
-        """Log an outcome event that cites a decision (signed POST /events).
+        """Log an outcome event that cites a decision.
 
+        Managed mode posts ``/events/managed`` and names the same agent with
+        ``agent_name`` or ``agent_id``. Client signed mode posts ``/events``.
         ``decision_event_hash`` is required. ``output_json`` is stored with the
         outcome (for example usd_pnl, fees, and exit_reason).
-        With ``api_key``, omit ``organization_id`` - the server sets it from the key.
+        With ``api_key``, omit ``organization_id``. The server sets it from the key.
         ``idempotency_key`` is the Idempotency-Key header. ``retry`` defaults to false.
         """
         payload = {
@@ -917,6 +1040,13 @@ class AudifactClient:
         payload.update(kwargs)
         if self._has_api_key():
             payload.pop("organization_id", None)
+
+        if self.managed:
+            return self._submit_managed(
+                payload,
+                retry=retry,
+                idempotency_key=idempotency_key,
+            )
 
         self._ensure_agent_for_submit()
         return self.submit_event(

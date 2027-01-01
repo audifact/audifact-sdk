@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.0 - 2027-01-01
+
+### Added
+
+- Managed mode. `AudifactClient(api_key=...)` with no `private_key_b64` calls `log_decision` and `log_outcome` by `agent_name` or `agent_id`. The server signs with that agent's key. The request is `POST /events/managed` over HTTPS and sends `Idempotency-Key` the same way as a client signed call.
+- Client signed mode is unchanged. Pass `private_key_b64` and the client still signs and posts `/events`.
+
+### Publish later
+
+Do not run this as part of the 0.8.0 commit. From the `sdk` directory, after review:
+
+```bash
+git tag v0.8.0 && git push origin v0.8.0
+```
+
+The package stays off PyPI. Install stays a git pin. Site framework extras stay on `v0.6.0` until that tag is what those pages publish. Radar pins `audifact-sdk==0.8.0`, or `git+https://github.com/audifact/audifact-sdk.git@v0.8.0` once the tag exists.
+
 ## 0.7.0 - 2027-01-01
 
 ### Breaking
