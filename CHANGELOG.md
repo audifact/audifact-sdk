@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.0 - 2027-01-01
+
+### Breaking
+
+- `log_decision`, `log_outcome`, and `submit_event` no longer retry unless the caller passes `retry=True`. The retry loop still covers only `DECISION_NOT_COMMITTED_YET`, at most `max_retries` attempts (default 5). Timeouts, connection failures, HTTP 5xx, and HTTP 429 are never retried by the SDK.
+
+### Added
+
+- `idempotency_key` on `log_decision`, `log_outcome`, and `submit_event` is sent as the `Idempotency-Key` header. It is not a body field, so it does not change the signature or the event hash. The same key and body return the stored receipt.
+- `AudifactRetryableError` and `AudifactPermanentError` subclass `AudifactError`. Both are exported. `retryable` is true only on `AudifactRetryableError`.
+- Retryable: `TIMEOUT`, `CONNECTION_ERROR`, `REQUEST_FAILED` (transport failed before a response), HTTP 5xx, and HTTP 429. HTTP 429 sets `retry_after` from the `Retry-After` header when it is a number of seconds, otherwise from `detail.retry_after`.
+- Permanent: HTTP 4xx other than 429, including bad input and auth (401, 403). `DECISION_NOT_COMMITTED_YET` is HTTP 400, so it is permanent unless `retry=True`.
+- `log_outcome` still requires `decision_event_hash` and still sends `output_json` (for example `usd_pnl`, `fees`, `exit_reason`).
+
+### Radar pin
+
+Radar pins this package as `audifact-sdk==0.7.0`, or `git+https://github.com/audifact/audifact-sdk.git@v0.7.0` once that tag exists. This change does not publish the tag. Site install lines stay on `v0.6.0`.
+
 ## 0.6.0 - 2026-12-30
 
 ### Breaking

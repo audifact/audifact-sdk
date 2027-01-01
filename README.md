@@ -27,6 +27,20 @@ pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[llamaindex]
 
 Signing keys are written under `.audifact/` (or `~/.audifact/` when that directory is not in the working directory). Never commit `.audifact/`.
 
+The install lines above stay on `v0.6.0` until that tag is what the site publishes. Radar pins the sender contract in this tree:
+
+```bash
+pip install "audifact-sdk==0.7.0"
+# or, once the tag exists:
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.7.0"
+```
+
+`log_decision` and `log_outcome` take `idempotency_key`. The SDK sends it as the `Idempotency-Key` header and does not put it in the signed body. The same key and body return the stored receipt and the same event hash.
+
+`retry` defaults to false. `retry=True` retries only `DECISION_NOT_COMMITTED_YET`, at most 5 attempts. The SDK does not retry a timeout, a connection failure, HTTP 5xx, or HTTP 429.
+
+`AudifactRetryableError` is a timeout (`TIMEOUT`), a connection failure (`CONNECTION_ERROR`), a transport failure before a response (`REQUEST_FAILED`), HTTP 5xx, or HTTP 429. HTTP 429 sets `retry_after` from the `Retry-After` header when that header is a number of seconds, otherwise from `detail.retry_after`. `AudifactPermanentError` is any other HTTP 4xx, including bad input and auth. Both subclass `AudifactError`. `log_outcome` cites `decision_event_hash` and sends `output_json`.
+
 Local development checkout:
 
 ```bash

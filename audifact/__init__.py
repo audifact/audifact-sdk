@@ -1,5 +1,11 @@
 from audifact.canonical import canonical_json
-from audifact.client import AudifactClient, AudifactError, __version__
+from audifact.client import (
+    AudifactClient,
+    AudifactError,
+    AudifactPermanentError,
+    AudifactRetryableError,
+    __version__,
+)
 from audifact.compare import SignedBodyCompare, compare_signed_bodies
 from audifact.local_bodies import (
     SignedBodyRow,
@@ -16,6 +22,8 @@ from audifact.signed_body import (
 __all__ = [
     "AudifactClient",
     "AudifactError",
+    "AudifactPermanentError",
+    "AudifactRetryableError",
     "SignedBodyCompare",
     "SignedBodyDownload",
     "SignedBodyRow",

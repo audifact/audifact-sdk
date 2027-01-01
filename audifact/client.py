@@ -1,4 +1,4 @@
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 import base64
 import logging
@@ -199,11 +199,103 @@ def _returned_or_computed(returned, computed: str | None) -> str | None:
 
 
 class AudifactError(Exception):
-    def __init__(self, code: str, message: str, status_code: int = None):
+    """Base error for the SDK. ``retryable`` is False unless a subclass says otherwise."""
+
+    retryable = False
+
+    def __init__(self, code: str, message: str, status_code: int = None, retry_after: float | None = None):
         self.code = code
         self.message = message
         self.status_code = status_code
+        self.retry_after = retry_after
         super().__init__(f"{code}: {message}")
+
+
+class AudifactRetryableError(AudifactError):
+    """The caller may retry. The SDK does not retry this class.
+
+    Raised for a timeout (``TIMEOUT``), a connection failure
+    (``CONNECTION_ERROR``), any other transport failure before a response
+    (``REQUEST_FAILED``), HTTP 5xx, and HTTP 429.
+
+    HTTP 429 sets ``retry_after`` in seconds from the ``Retry-After`` header
+    when that header is a number. Otherwise it uses ``detail.retry_after``
+    from the JSON body. An HTTP-date header is left unset when the body has
+    no number.
+
+    A bounded retry of ``DECISION_NOT_COMMITTED_YET`` is separate. That code
+    is HTTP 400, so it is :class:`AudifactPermanentError`. Pass ``retry=True``
+    to retry that one code. The default is off.
+    """
+
+    retryable = True
+
+
+class AudifactPermanentError(AudifactError):
+    """Do not retry.
+
+    Raised for HTTP 4xx other than 429, including bad input and auth
+    (401 and 403). A body that is not JSON is permanent on 4xx and
+    retryable on 5xx or when the status is missing.
+    """
+
+    retryable = False
+
+
+def _retry_after_seconds(resp, detail) -> float | None:
+    header = resp.headers.get("Retry-After") if resp is not None else None
+    if isinstance(header, str) and header.strip():
+        try:
+            return float(header.strip())
+        except ValueError:
+            pass
+    if isinstance(detail, dict):
+        raw = detail.get("retry_after")
+        if isinstance(raw, bool) or raw is None:
+            return None
+        if isinstance(raw, (int, float)):
+            return float(raw)
+        if isinstance(raw, str):
+            try:
+                return float(raw.strip())
+            except ValueError:
+                return None
+    return None
+
+
+def _error_for_response(resp) -> AudifactError:
+    """Map an HTTP error to a retryable or permanent error. Does not retry."""
+    status = getattr(resp, "status_code", None)
+    try:
+        data = resp.json()
+    except Exception:
+        message = resp.text or "response was not JSON"
+        if status == 429 or (isinstance(status, int) and status >= 500) or status is None:
+            return AudifactRetryableError(
+                "INVALID_RESPONSE",
+                message,
+                status,
+                retry_after=_retry_after_seconds(resp, {}) if status == 429 else None,
+            )
+        return AudifactPermanentError("INVALID_RESPONSE", message, status)
+
+    detail = data.get("detail", {}) if isinstance(data, dict) else data
+    extra = detail if isinstance(detail, dict) else {}
+    if isinstance(detail, dict):
+        code = str(detail.get("code") or "UNKNOWN_ERROR")
+        message = str(detail.get("message") or detail)
+    else:
+        code = str(detail) if detail else "UNKNOWN_ERROR"
+        message = str(detail) if detail else (resp.text or "request failed")
+
+    if status == 429 or (isinstance(status, int) and status >= 500):
+        return AudifactRetryableError(
+            code,
+            message,
+            status,
+            retry_after=_retry_after_seconds(resp, extra) if status == 429 else None,
+        )
+    return AudifactPermanentError(code, message, status)
 
 
 class AudifactClient:
@@ -216,7 +308,7 @@ class AudifactClient:
     Responsibilities:
     - sign payloads
     - submit events
-    - retry when appropriate
+    - surface retryable and permanent errors without a hidden retry loop
     - log what it's doing (debug visibility)
 
     Public proof fields are off unless you opt in. ``include_public_labels``
@@ -318,7 +410,38 @@ class AudifactClient:
             self.signing_key.sign(body).signature
         ).decode()
 
-    def _post(self, path: str, payload: dict, *, _org_retry: bool = True) -> Dict[str, Any]:
+    def _request(self, method: str, url: str, **kwargs):
+        """One HTTP call. Transport failures become retryable errors. No retry."""
+        try:
+            if method == "GET":
+                return self.session.get(url, timeout=self.timeout, **kwargs)
+            if method == "POST":
+                return self.session.post(url, timeout=self.timeout, **kwargs)
+            return self.session.request(method, url, timeout=self.timeout, **kwargs)
+        except requests.Timeout as exc:
+            raise AudifactRetryableError(
+                "TIMEOUT",
+                "The request timed out.",
+            ) from exc
+        except requests.ConnectionError as exc:
+            raise AudifactRetryableError(
+                "CONNECTION_ERROR",
+                "The connection failed.",
+            ) from exc
+        except requests.RequestException as exc:
+            raise AudifactRetryableError(
+                "REQUEST_FAILED",
+                "The request failed before a response.",
+            ) from exc
+
+    def _post(
+        self,
+        path: str,
+        payload: dict,
+        *,
+        _org_retry: bool = True,
+        idempotency_key: str | None = None,
+    ) -> Dict[str, Any]:
         url = f"{self.base_url}{path}"
 
         body = self._serialize(payload)
@@ -328,46 +451,34 @@ class AudifactClient:
             "Content-Type": "application/json",
             "X-Signature": signature,
         }
+        if idempotency_key is not None:
+            # Header only. The key is not part of the signed body or the event hash.
+            headers["Idempotency-Key"] = idempotency_key
 
         self._log(f"POST {path}")
 
-        resp = self.session.post(
-            url,
-            data=body,
-            headers=headers,
-            timeout=self.timeout,
-        )
-        try:
-            data = resp.json()
-        except Exception:
-            raise AudifactError(
-                code="INVALID_RESPONSE",
-                message=resp.text,
-                status_code=resp.status_code,
-            )
-
+        resp = self._request("POST", url, data=body, headers=headers)
         if resp.ok:
+            try:
+                data = resp.json()
+            except Exception:
+                raise AudifactRetryableError(
+                    "INVALID_RESPONSE",
+                    resp.text or "response was not JSON",
+                    resp.status_code,
+                )
             self._keep_local_copy(body, signature, data)
             return data
 
-        detail = data.get("detail", {})
-
-        if isinstance(detail, dict):
-            code = detail.get("code", "UNKNOWN_ERROR")
-            message = detail.get("message", str(detail))
-        else:
-            code = str(detail)
-            message = str(detail)
-
-        self._log(f"ERROR {code}: {message}")
-
-        raise AudifactError(code, message, resp.status_code)
+        err = _error_for_response(resp)
+        self._log(f"ERROR {err.code}: {err.message}")
+        raise err
 
     def get_signed_body(self, event_hash: str) -> SignedBodyDownload:
         """GET /events/{event_hash}/signed-body. Returns the body and four headers."""
         url = f"{self.base_url}/events/{event_hash}/signed-body"
         self._log(f"GET /events/{event_hash}/signed-body")
-        resp = self.session.get(url, timeout=self.timeout)
+        resp = self._request("GET", url)
         if not resp.ok:
             self._raise_http(resp)
         return SignedBodyDownload(
@@ -379,22 +490,7 @@ class AudifactClient:
         )
 
     def _raise_http(self, resp) -> None:
-        try:
-            data = resp.json()
-        except Exception:
-            raise AudifactError(
-                code="INVALID_RESPONSE",
-                message=resp.text,
-                status_code=resp.status_code,
-            )
-        detail = data.get("detail", {}) if isinstance(data, dict) else {}
-        if isinstance(detail, dict):
-            code = detail.get("code", "UNKNOWN_ERROR")
-            message = detail.get("message", str(detail))
-        else:
-            code = str(detail)
-            message = str(detail)
-        raise AudifactError(code, message, resp.status_code)
+        raise _error_for_response(resp)
 
     def _body_store(self) -> SignedBodyStore:
         if self._signed_body_store is None:
@@ -620,10 +716,10 @@ class AudifactClient:
             payload["organization_id"] = org_id
 
         try:
-            resp = self.session.post(
+            resp = self._request(
+                "POST",
                 f"{self.base_url}/agents",
                 json=payload,
-                timeout=5,
             )
 
             if resp.status_code == 200:
@@ -631,11 +727,12 @@ class AudifactClient:
                 self._agent_id_cache = agent_id
                 return agent_id
 
-        except Exception:
+        except AudifactError:
             pass
 
-        resp = self.session.get(f"{self.base_url}/agents", timeout=5)
-        resp.raise_for_status()
+        resp = self._request("GET", f"{self.base_url}/agents")
+        if not resp.ok:
+            self._raise_http(resp)
 
         agents = resp.json().get("agents", [])
 
@@ -680,14 +777,25 @@ class AudifactClient:
         self,
         payload: dict,
         *,
-        retry: bool = True,
+        retry: bool = False,
         max_retries: int = 5,
         backoff_start: float = 0.05,
         backoff_max: float = 1.0,
+        idempotency_key: str | None = None,
     ) -> Dict[str, Any]:
+        """POST /events once, unless ``retry`` is true.
+
+        ``retry`` defaults to false so this call cannot outlive the caller's
+        own loop. When true, only ``DECISION_NOT_COMMITTED_YET`` is retried,
+        at most ``max_retries`` attempts, with the existing backoff. Timeouts,
+        connection failures, HTTP 5xx, and HTTP 429 are not retried here.
+        ``idempotency_key`` is sent as the Idempotency-Key header, not in the body.
+        """
 
         payload = dict(payload)
         payload["agent_public_key"] = self.public_key
+        if "idempotency_key" in payload:
+            payload.pop("idempotency_key")
 
         attempt = 0
         backoff = backoff_start
@@ -696,7 +804,7 @@ class AudifactClient:
             attempt += 1
 
             try:
-                result = self._post("/events", payload)
+                result = self._post("/events", payload, idempotency_key=idempotency_key)
                 return result
 
             except AudifactError as e:
@@ -727,11 +835,15 @@ class AudifactClient:
         public_context_json: Optional[dict] = None,
         ts: Optional[str] = None,
         metadata_json: Optional[dict] = None,
+        idempotency_key: str | None = None,
+        retry: bool = False,
         **kwargs,
     ):
         """Log a decision event to the ledger (signed POST /events).
 
         With ``api_key``, omit ``organization_id`` - the server sets it from the key.
+        ``idempotency_key`` is the Idempotency-Key header. A resend of the same
+        body returns the stored receipt. ``retry`` defaults to false.
         """
         payload = {
             "event_type": "decision",
@@ -751,7 +863,11 @@ class AudifactClient:
             payload.pop("organization_id", None)
 
         self._ensure_agent_for_submit()
-        return self.submit_event(payload)
+        return self.submit_event(
+            payload,
+            retry=retry,
+            idempotency_key=idempotency_key,
+        )
 
     def log_outcome(
         self,
@@ -764,12 +880,16 @@ class AudifactClient:
         metadata_json: Optional[dict] = None,
         output_json: Optional[dict] = None,
         public_output_json: Optional[dict] = None,
-        retry: bool = True,
+        idempotency_key: str | None = None,
+        retry: bool = False,
         **kwargs,
     ):
-        """Log an outcome event linked to a prior decision (signed POST /events).
+        """Log an outcome event that cites a decision (signed POST /events).
 
+        ``decision_event_hash`` is required. ``output_json`` is stored with the
+        outcome (for example usd_pnl, fees, and exit_reason).
         With ``api_key``, omit ``organization_id`` - the server sets it from the key.
+        ``idempotency_key`` is the Idempotency-Key header. ``retry`` defaults to false.
         """
         payload = {
             "event_type": "outcome",
@@ -799,7 +919,11 @@ class AudifactClient:
             payload.pop("organization_id", None)
 
         self._ensure_agent_for_submit()
-        return self.submit_event(payload, retry=retry)
+        return self.submit_event(
+            payload,
+            retry=retry,
+            idempotency_key=idempotency_key,
+        )
 
     def submit_decision(self, **kwargs):
         """Deprecated alias for :meth:`log_decision`. Prefer ``log_decision()``."""
