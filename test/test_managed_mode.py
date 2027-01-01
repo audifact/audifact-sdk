@@ -101,3 +101,41 @@ def test_client_signed_still_posts_events_with_a_signature():
 def test_managed_constructor_needs_an_api_key():
     with pytest.raises(ValueError):
         AudifactClient(base_url="http://managed.test", debug=False)
+
+
+class _Err:
+    def __init__(self, status, payload):
+        self.ok = False
+        self.status_code = status
+        self._payload = payload
+        self.text = json.dumps(payload)
+
+    def json(self):
+        return self._payload
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        (404, "AGENT_NOT_FOUND"),
+        (400, "INVALID_FIELD"),
+        (400, "AGENT_MISMATCH"),
+    ],
+)
+def test_managed_http_errors_keep_the_server_code(status, code):
+    client = AudifactClient(api_key="af_test", base_url="http://managed.test", debug=False)
+
+    def fake_post(url, timeout=None, **kwargs):
+        return _Err(status, {"detail": {"code": code, "message": "server said no"}})
+
+    client.session.post = fake_post
+    with pytest.raises(AudifactPermanentError) as caught:
+        client.log_decision(
+            agent_name="radar",
+            context_json={"n": 1},
+            ts="2026-12-20T10:15:00Z",
+        )
+    assert caught.value.code == code
+    assert caught.value.status_code == status
+    assert caught.value.message == "server said no"
+    assert caught.value.retryable is False
