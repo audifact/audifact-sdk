@@ -102,7 +102,7 @@ print("Outcome:", outcome["event_hash"])
 print("Proof:", f"{SITE_BASE}/e/{decision['event_hash']}")
 ```
 
-`agent_id` works in place of `agent_name` on a decision. An outcome can omit both. It uses the decision's agent. Pass an agent only when it is that same agent. A different agent is rejected with 400 `AGENT_MISMATCH`. The same idempotency key and body return the same event hash.
+`agent_id` works in place of `agent_name` on a decision. An outcome can omit both. It uses the decision's agent. Pass an agent only when it is that same agent. A different agent is rejected with 400 `AGENT_MISMATCH`. Registering the same public key again returns the existing agent. The same name with a different public key raises 409 `AGENT_NAME_TAKEN`. A managed event for a name held by an agent that signs with its own key returns that same error. The same idempotency key and body return the same event hash.
 
 A key can be limited to scenario hashes from its organization. A limited key that sends an event for any other scenario receives 403 `SCENARIO_NOT_ALLOWED`, including when the body has `scenario_name` and `scenario_definition_json`. Only an unlimited key or the dashboard can create a scenario. An unlimited key is unchanged.
 

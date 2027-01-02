@@ -137,6 +137,7 @@ class _Err:
         (404, "AGENT_NOT_FOUND"),
         (400, "INVALID_FIELD"),
         (400, "AGENT_MISMATCH"),
+        (409, "AGENT_NAME_TAKEN"),
     ],
 )
 def test_managed_http_errors_keep_the_server_code(status, code):
@@ -155,4 +156,30 @@ def test_managed_http_errors_keep_the_server_code(status, code):
     assert caught.value.code == code
     assert caught.value.status_code == status
     assert caught.value.message == "server said no"
+    assert caught.value.retryable is False
+
+
+def test_register_or_get_agent_surfaces_name_taken():
+    keys = AudifactClient.generate_keypair()
+    client = AudifactClient(
+        private_key_b64=keys["private_key"],
+        api_key="af_test",
+        base_url="http://managed.test",
+        debug=False,
+    )
+    message = 'An agent named "radar" already exists in this organization.'
+
+    def fake_post(url, timeout=None, **kwargs):
+        return _Err(
+            409,
+            {"detail": {"code": "AGENT_NAME_TAKEN", "message": message}},
+        )
+
+    client.session.post = fake_post
+    with pytest.raises(AudifactPermanentError) as caught:
+        client.register_or_get_agent("radar")
+    assert caught.value.code == "AGENT_NAME_TAKEN"
+    assert caught.value.status_code == 409
+    assert caught.value.message == message
+    assert "radar" in caught.value.message
     assert caught.value.retryable is False

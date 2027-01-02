@@ -6,6 +6,7 @@
 
 - Managed `log_outcome` can omit `agent_name` and `agent_id`. The outcome uses the decision's agent. Pass an agent only when it is that same agent. A different agent is still sent, and the server rejects it with 400 `AGENT_MISMATCH`.
 - A decision still requires `agent_name` or `agent_id`.
+- `register_or_get_agent` raises `AudifactPermanentError` with code `AGENT_NAME_TAKEN` when that name is already used by a different public key. Repeating the same public key still returns the existing agent. A managed decision for a name held by an agent that signs with its own key returns the same code.
 
 ### Notes
 

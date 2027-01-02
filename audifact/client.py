@@ -779,7 +779,13 @@ class AudifactClient:
                 agent_id = resp.json()["id"]
                 self._agent_id_cache = agent_id
                 return agent_id
+            if resp.status_code == 409:
+                err = _error_for_response(resp)
+                if err.code == "AGENT_NAME_TAKEN":
+                    raise err
 
+        except AudifactPermanentError:
+            raise
         except AudifactError:
             pass
 
