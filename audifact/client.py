@@ -1,4 +1,4 @@
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
 import base64
 import logging
@@ -303,8 +303,9 @@ class AudifactClient:
     Minimal, correct SDK for Audifact event ingestion.
 
     Managed mode: pass ``api_key`` and no ``private_key_b64``. ``log_decision``
-    and ``log_outcome`` name the agent with ``agent_name`` or ``agent_id``.
-    The server signs with that agent's key over HTTPS.
+    names the agent with ``agent_name`` or ``agent_id``. ``log_outcome`` can
+    omit the agent and then uses the decision's agent. The server signs with
+    that agent's key over HTTPS.
 
     Client signed mode: pass ``private_key_b64``. This client signs and posts
     ``/events``. That path is unchanged.
@@ -887,6 +888,8 @@ class AudifactClient:
                 raise
 
     def _require_managed_agent(self, payload: dict) -> None:
+        if payload.get("event_type") == "outcome":
+            return
         agent_id = payload.get("agent_id")
         name = payload.get("agent_name") or payload.get("name")
         if agent_id or (isinstance(name, str) and name.strip()):
@@ -1007,8 +1010,10 @@ class AudifactClient:
     ):
         """Log an outcome event that cites a decision.
 
-        Managed mode posts ``/events/managed`` and names the same agent with
-        ``agent_name`` or ``agent_id``. Client signed mode posts ``/events``.
+        Managed mode posts ``/events/managed``. Omit the agent and the outcome
+        uses the decision's agent. Pass ``agent_name`` or ``agent_id`` only when
+        it is that same agent. A different agent is rejected by the server.
+        Client signed mode posts ``/events``.
         ``decision_event_hash`` is required. ``output_json`` is stored with the
         outcome (for example usd_pnl, fees, and exit_reason).
         With ``api_key``, omit ``organization_id``. The server sets it from the key.

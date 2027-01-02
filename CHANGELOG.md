@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.0 - 2027-01-01
+
+### Changed
+
+- Managed `log_outcome` can omit `agent_name` and `agent_id`. The outcome uses the decision's agent. Pass an agent only when it is that same agent. A different agent is still sent, and the server rejects it with 400 `AGENT_MISMATCH`.
+- A decision still requires `agent_name` or `agent_id`.
+
+### Notes
+
+Package version is 0.9.0. The git tag was not created. Do not run this as part of the 0.9.0 commit. From the `sdk` directory, after review:
+
+```bash
+git tag v0.9.0 && git push origin v0.9.0
+```
+
+The package stays off PyPI. Site install lines stay on the published tag. Radar can pin `audifact-sdk==0.9.0`, or `git+https://github.com/audifact/audifact-sdk.git@v0.9.0` once the tag exists.
+
 ## 0.8.0 - 2027-01-01
 
 ### Added

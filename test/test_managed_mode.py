@@ -76,6 +76,23 @@ def test_managed_mode_requires_an_agent_name_or_id():
     assert caught.value.code == "AGENT_NAME_REQUIRED"
 
 
+def test_managed_outcome_can_omit_the_agent():
+    client = AudifactClient(api_key="af_test", base_url="http://managed.test", debug=False)
+    captured = _capture(client)
+    client.log_outcome(
+        decision_event_hash="cd" * 32,
+        outcome_type="trade_exit",
+        outcome_value=1,
+        ts="2026-12-21T03:40:00Z",
+    )
+    outcome = json.loads(captured["body"])
+    assert captured["url"].endswith("/events/managed")
+    assert outcome["event_type"] == "outcome"
+    assert "agent_name" not in outcome
+    assert "agent_id" not in outcome
+    assert "name" not in outcome
+
+
 def test_client_signed_still_posts_events_with_a_signature():
     keys = AudifactClient.generate_keypair()
     client = AudifactClient(

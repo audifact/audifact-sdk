@@ -27,18 +27,18 @@ pip install "git+https://github.com/audifact/audifact-sdk.git@v0.6.0[llamaindex]
 
 Signing keys are written under `.audifact/` (or `~/.audifact/` when that directory is not in the working directory). Never commit `.audifact/`.
 
-The install lines above stay on `v0.6.0` until that tag is what the site publishes. This tree is `0.8.0`. Radar pins:
+The install lines above stay on `v0.6.0` until that tag is what the site publishes. This tree is `0.9.0`. Radar pins:
 
 ```bash
-pip install "audifact-sdk==0.8.0"
+pip install "audifact-sdk==0.9.0"
 # or, once the tag exists:
-pip install "git+https://github.com/audifact/audifact-sdk.git@v0.8.0"
+pip install "git+https://github.com/audifact/audifact-sdk.git@v0.9.0"
 ```
 
 Publish later, from this directory. Do not run it until the commit is the one to publish:
 
 ```bash
-git tag v0.8.0 && git push origin v0.8.0
+git tag v0.9.0 && git push origin v0.9.0
 ```
 
 `log_decision` and `log_outcome` take `idempotency_key`. The SDK sends it as the `Idempotency-Key` header and does not put it in the body. The same key and body return the stored receipt and the same event hash.
@@ -102,7 +102,9 @@ print("Outcome:", outcome["event_hash"])
 print("Proof:", f"{SITE_BASE}/e/{decision['event_hash']}")
 ```
 
-`agent_id` works in place of `agent_name`. The same idempotency key and body return the same event hash.
+`agent_id` works in place of `agent_name` on a decision. An outcome can omit both. It uses the decision's agent. Pass an agent only when it is that same agent. A different agent is rejected with 400 `AGENT_MISMATCH`. The same idempotency key and body return the same event hash.
+
+A key can be limited to scenario hashes from its organization. A limited key that sends an event for any other scenario receives 403 `SCENARIO_NOT_ALLOWED`, including when the body has `scenario_name` and `scenario_definition_json`. Only an unlimited key or the dashboard can create a scenario. An unlimited key is unchanged.
 
 ### Client signed mode
 
@@ -229,7 +231,7 @@ Set `AUDIFACT_API_KEY=af_YOUR_API_KEY_HERE`. Events go to `https://api.audifact.
 - `AudifactClient(private_key_b64=..., api_key=...)` - client signed mode. This machine signs and posts `/events`.
 - `ensure_agent(name="default-agent")` - register agent if needed (client signed mode)
 - `register_or_get_agent(name)` - explicit agent registration
-- `log_decision(...)` / `log_outcome(...)` - managed or client signed. Omit `organization_id` when using `api_key`.
+- `log_decision(...)` / `log_outcome(...)` - managed or client signed. Omit `organization_id` when using `api_key`. An outcome in managed mode can omit the agent.
 - `submit_decision(...)` / `submit_outcome(...)` - deprecated aliases for `log_*`
 - `submit_event(payload)` - low-level signed `POST /events` (client signed mode)
 - `canonical_json(obj)` - sorted keys, compact separators, UTF-8 bytes. This is the serializer `AudifactClient` signs.
